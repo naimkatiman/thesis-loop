@@ -11,7 +11,7 @@ class Node { }
 class El extends Node {
   constructor(tag) { super(); this.tag = tag; this.kids = []; this.attrs = {}; this.on = {}; this.style = { setProperty() {} }; this.classList = { add() {}, remove() {}, toggle() {} }; this.className = ''; this.hidden = false; this.disabled = false; this.dataset = {}; this.isConnected = true; }
   append(...k) { this.kids.push(...k); } replaceChildren(...k) { this.kids = k; } remove() {} showModal() {} close() { this.on.close?.forEach((f) => f()); } focus() {}
-  setAttribute(k, v) { this.attrs[k] = String(v); if (k === 'type' || k === 'value') this[k] = v; } addEventListener(k, f) { (this.on[k] ??= []).push(f); }
+  setAttribute(k, v) { this.attrs[k] = String(v); if (k === 'type' || k === 'value') this[k] = v; } addEventListener(k, f) { (this.on[k] ??= []).push(f); } closest() { return null; }
   get firstChild() { return this.kids[0]; }
   get all() { return [this, ...this.kids.flatMap((k) => (k instanceof El ? k.all : []))]; }
   get text() { return this.kids.map((k) => (k instanceof El ? k.text : String(k))).join(' ') + ' ' + Object.values(this.attrs).join(' '); }
@@ -22,7 +22,7 @@ Object.assign(globalThis, { Node, document: { createElement: (t) => new El(t), c
 const S = await import(new URL('../site/stages.js', import.meta.url)).catch((e) => { throw e; });
 const D = await import(new URL('../site/sheets.js', import.meta.url));
 
-const app = (desk, id, more = {}) => ({ groundBox: new El('div'), aiReady: false, recorded: null, flooded: false, flat: false, web: false, canKey: true, link: { where: 'browser', do: () => {}, view: () => desk.view() }, get selected() { const v = desk.view(); return v.strategies.find((s) => s.id === id) ?? v.strategies.at(-1) ?? null; }, ...more });
+const app = (desk, id, more = {}) => ({ since: 'Bought BTC.', asked: { text: 'x', why: 'Up or down?' }, draft: '', no3d: false, groundBox: new El('div'), aiReady: false, recorded: null, flooded: false, flat: false, web: false, canKey: true, link: { where: 'browser', do: () => {}, view: () => desk.view() }, get selected() { const v = desk.view(); return v.strategies.find((s) => s.id === id) ?? v.strategies.at(-1) ?? null; }, ...more });
 function drawAll(desk, note, id) {
   const v = desk.view();
   for (const more of [{}, { aiReady: true, flooded: true, flat: true }]) {

@@ -6,8 +6,8 @@ import { fingerprint } from './hash.js';
 export const KINDS = {
   breakout: {
     name: 'Breakout',
-    a: { name: 'Days of the high', min: 10, max: 120, grid: [10, 15, 20, 25, 30, 40, 50, 60, 70, 80, 90, 105, 120] },
-    b: { name: 'Days of the low', min: 5, max: 60, grid: [5, 8, 10, 12, 15, 20, 25, 30, 35, 40, 45, 52, 60] },
+    a: { name: 'Days for a new high', min: 10, max: 120, grid: [10, 15, 20, 25, 30, 40, 50, 60, 70, 80, 90, 105, 120] },
+    b: { name: 'Days for a new low', min: 5, max: 60, grid: [5, 8, 10, 12, 15, 20, 25, 30, 35, 40, 45, 52, 60] },
   },
   trend: {
     name: 'Trend',
@@ -55,6 +55,7 @@ function number(value, min, max, where, whole = false) {
 const orZero = (value, min, max, where, whole) => (value === 0 || value === undefined || value === null ? 0 : number(value, min, max, where, whole));
 
 /** Returns a clean copy of the rules, or throws Refused with a plain reason. */
+const part = (v, m) => { if (typeof v !== 'number' || !(v >= 0.05 && v <= 1)) refuse(`The share of ${m} must be between 5% and 100%`); return v; };
 export function check(spec, markets) {
   only(spec, ['legs', 'signal', 'filter', 'stop', 'trail', 'maxDays', 'calm', 'review', 'wrongIf'], 'The rules');
   if (!Array.isArray(spec.legs) || spec.legs.length < 1 || spec.legs.length > 4) refuse('A strategy needs 1 to 4 legs');
@@ -62,7 +63,7 @@ export function check(spec, markets) {
     only(leg, ['market', 'side', 'share'], `Leg ${i + 1}`);
     if (!markets.includes(leg.market)) refuse(`Leg ${i + 1} names a market this desk has no prices for`);
     if (leg.side !== 'long' && leg.side !== 'short') refuse(`Leg ${i + 1} must be long or short`);
-    return { market: leg.market, side: leg.side, share: number(leg.share, 0.05, 1, `Leg ${i + 1}'s share`) };
+    return { market: leg.market, side: leg.side, share: part(leg.share, leg.market) };
   });
   if (new Set(legs.map((l) => l.market)).size !== legs.length) refuse('Each market can be used once');
   if (legs.reduce((s, l) => s + l.share, 0) > 1.0001) refuse('The legs add up to more than the whole account. Borrowed money is not allowed');

@@ -29,7 +29,7 @@ export const low = (s) => (/^[A-Z]{2,}/.test(s) ? s : s.replace(/^./, (c) => c.t
 
 export const btn = (label, onclick, kind = '', props = {}) => h(`button.btn${kind ? '.' + kind : ''}`, { type: 'button', onclick, ...props }, label);
 export const mark = (pass) => svg('svg', { viewBox: '0 0 16 16', class: `mark ${pass ? 'yes' : 'no'}`, 'aria-hidden': 'true' }, svg('path', { d: pass ? 'M3 8.5l3.2 3.3L13 4.6' : 'M4 4l8 8M12 4l-8 8' }));
-export const fold = (title, ...kids) => h('details', {}, h('summary', {}, title), h('div', {}, ...kids));
+export const fold = (title, ...kids) => h('details', { 'data-keep': title }, h('summary', {}, title), h('div', {}, ...kids));
 export function out(url, text) { return typeof url === 'string' && url.startsWith('https://') ? h('a', { href: url, target: '_blank', rel: 'noopener noreferrer' }, text) : text; }
 
 /**
@@ -55,11 +55,20 @@ export function spark(values) {
   return svg('svg', { viewBox: '0 0 100 28', preserveAspectRatio: 'none', class: 'spark', 'aria-hidden': 'true' }, svg('path', { d: v.map((x, k) => `${k ? 'L' : 'M'}${((k / (v.length - 1)) * 100).toFixed(1)} ${(26 - ((x - lo) / (hi - lo || 1)) * 24).toFixed(1)}`).join('') }));
 }
 
+/** One market on its way to the level its rule waits for. The picture of "watching". */
+export function wire({ prices, level, act, market }) {
+  const v = prices.filter((x) => x > 0), all = level > 0 ? [...v, level] : v, lo = Math.min(...all), hi = Math.max(...all), pad = (hi - lo) * 0.08 || 1, W = 600, H = 120, y = (x) => H - ((x - lo + pad) / (hi - lo + 2 * pad)) * H, now = v.at(-1);
+  const top = (x) => `${((y(x) / H) * 100).toFixed(1)}%`, close = level > 0 && Math.abs(y(level) - y(now)) < 26;
+  return h('div.wire', { role: 'img', 'aria-label': level > 0 ? `${market} is at ${price(now)}. The rule acts on a close past ${price(level)}.` : `${market} is at ${price(now)}.` },
+    svg('svg', { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none', 'aria-hidden': 'true' }, level > 0 && svg('line', { x1: 0, x2: W, y1: y(level), y2: y(level), class: 'level' }), svg('path', { d: v.map((x, k) => `${k ? 'L' : 'M'}${((k / (v.length - 1)) * W).toFixed(1)} ${y(x).toFixed(1)}`).join('') })),
+    h('span.at', { style: { top: top(now) } }, price(now)), level > 0 && h(`span.lv${close ? (level > now ? '.above' : '.below') : ''}`, { style: { top: top(level) } }, `${act} ${price(level)}`));
+}
+
 /** Press and hold to say yes: hard to do by accident, and letting go early does nothing. */
 export function holdButton(label, done) {
-  const ms = 1100, e = h('button.btn.hold', { type: 'button' }, h('span', {}, label)); let timer = 0, armed = false;
-  const start = () => { if (timer || e.disabled) return; e.classList.add('going'); timer = setTimeout(() => { timer = 0; e.classList.remove('going'); e.disabled = true; try { navigator.vibrate?.(18); } catch { /* no motor */ } done(); }, ms); };
-  const stop = () => { clearTimeout(timer); timer = 0; e.classList.remove('going'); };
+  const ms = 1100, e = h('button.btn.hold', { type: 'button' }, h('span', {}, label)); let timer = 0, armed = false, back = 0;
+  const start = () => { if (timer || e.disabled) return; clearTimeout(back); e.firstChild.textContent = label; e.classList.add('going'); timer = setTimeout(() => { timer = 0; e.classList.remove('going'); e.disabled = true; try { navigator.vibrate?.(18); } catch { /* no motor */ } done(); }, ms); };
+  const stop = () => { if (timer) { e.firstChild.textContent = 'Keep holding'; clearTimeout(back); back = setTimeout(() => { e.firstChild.textContent = label; }, 1600); } clearTimeout(timer); timer = 0; e.classList.remove('going'); };
   e.addEventListener('pointerdown', (ev) => { if (ev.button === 0) start(); });
   for (const k of ['pointerup', 'pointerleave', 'pointercancel', 'blur']) e.addEventListener(k, stop);
   e.addEventListener('contextmenu', (ev) => ev.preventDefault());

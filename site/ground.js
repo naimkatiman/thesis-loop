@@ -139,6 +139,7 @@ export function createGround(box, { onPick = () => {}, label = '' } = {}) {
     put(axes[0], project(-0.94, base, front * 1.1), String(ga.grid[0])); put(axes[1], project(0.86, base, front * 1.12), String(ga.grid.at(-1))); put(axes[2], project(0, base - 0.05, front * 1.24), ga.name);
     put(axes[3], project(side * 1.1, base, -0.94), String(gb.grid[0])); put(axes[4], project(side * 1.12, base, 0.86), String(gb.grid.at(-1))); put(axes[5], project(side * 1.2, base - 0.05, 0), gb.name);
     put(axes[6], project(-side * 1.02, y3(level()), front * 1.02), 'Water line'); axes[6].hidden = intro < 0.99;
+    for (const e of axes) { const x = Number(e.style.transform.match(/\(([-\d.]+)/)?.[1]), wide = e.offsetWidth, off = parseFloat(getComputedStyle(e).marginLeft) || 0, min = 2 - off, max = W - wide - 2 - off; if (x < min || x > max) e.style.transform = e.style.transform.replace(/\([-\d.]+/, `(${Math.max(min, Math.min(max, x)).toFixed(1)}`); }
     if (pickAt) { const [i, j] = pickAt, k = j * N * size + i * N, [px, pz] = spot(i, j); const at = project(px, y3(value(k)), pz); at[0] = Math.max(-8, Math.min(at[0], W - tip.offsetWidth - 18)); put(tip, at); } else tip.hidden = true;
   }
   const num = (v) => (v < 0 ? '−' : '') + Math.abs(v).toFixed(2);
@@ -163,7 +164,7 @@ export function createGround(box, { onPick = () => {}, label = '' } = {}) {
     if (e.key === ',' || e.key === '.') { yaw += e.key === ',' ? -0.2 : 0.2; ask(); }
     if (e.key === 'Escape') pick(null);
   });
-  canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); lost = true; box.dispatchEvent(new CustomEvent('ground-lost')); });
+  canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); if (lost) return; lost = true; box.dispatchEvent(new CustomEvent('ground-lost')); });
   const watch = new ResizeObserver(ask); watch.observe(box);
   const theme = new MutationObserver(() => { C = null; ask(); }); theme.observe(document.documentElement, { attributes: true });
   const dark = matchMedia('(prefers-color-scheme: dark)'), flip = () => { C = null; ask(); }; dark.addEventListener('change', flip);
@@ -181,7 +182,7 @@ export function createGround(box, { onPick = () => {}, label = '' } = {}) {
     flood(on, done) { if (!M?.b) return; goal = on ? 1 : 0; if (still()) { t = goal; dirty = true; ask(); done?.(); return; } anim = { what: 'flood', from: t, at: performance.now(), ms: 2600, done }; ask(); },
     select: (a, b) => { const i = M.A.grid.indexOf(a), j = M.B.grid.indexOf(b); pick(i >= 0 && j >= 0 ? [i, j] : null); },
     get flooded() { return goal === 1; },
-    destroy() { watch.disconnect(); theme.disconnect(); dark.removeEventListener('change', flip); cancelAnimationFrame(frame); gl.getExtension('WEBGL_lose_context')?.loseContext(); box.replaceChildren(); },
+    destroy() { lost = true; watch.disconnect(); theme.disconnect(); dark.removeEventListener('change', flip); cancelAnimationFrame(frame); gl.getExtension('WEBGL_lose_context')?.loseContext(); box.replaceChildren(); },
   };
 }
 
