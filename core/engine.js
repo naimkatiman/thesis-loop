@@ -243,7 +243,7 @@ export function run(spec, tape, { from, to, capital = 10_000, costs = COSTS, sig
 export function measure(curve, capital) {
   let prev = capital, peak = capital, fall = 0, sum = 0, sq = 0;
   for (const v of curve) {
-    const r = v / prev - 1;
+    const r = prev > 0 ? v / prev - 1 : 0; // nothing left is nothing gained or lost
     sum += r; sq += r * r; prev = v;
     peak = Math.max(peak, v); fall = Math.max(fall, 1 - v / peak);
   }

@@ -75,14 +75,14 @@ export function hunt(tape, window, { seed, count = 20 }) {
 
 /** Ways to share risk between running strategies. Weights only ever shrink a position, so no limit you set is raised. */
 export function shares(items, tape, window) {
-  const curves = items.map(({ spec }) => { const r = trial(spec, tape, window); return r && { from: r.from, r: r.curve.map((v, i) => v / (i ? r.curve[i - 1] : 10_000) - 1) }; });
+  const curves = items.map(({ spec }) => { const r = trial(spec, tape, window); return r && { from: r.from, r: r.curve.map((v, i) => { const was = i ? r.curve[i - 1] : 10_000; return was > 0 ? v / was - 1 : 0; }) }; });
   if (curves.some((c) => !c)) return null;
   const from = Math.max(...curves.map((c) => c.from)), daily = curves.map((c) => c.r.slice(from - c.from)), n = daily[0].length;
   const swing = daily.map((d) => { const m = d.reduce((s, v) => s + v, 0) / n; return Math.sqrt(d.reduce((s, v) => s + (v - m) ** 2, 0) / n); });
   const low = Math.min(...swing);
   const plans = [
     { name: 'Everyone at full size', weights: items.map(() => 1) },
-    { name: 'Calmer strategies get more', weights: swing.map((s) => Math.max(0.25, Math.round((low / s) * 20) / 20)) },
+    { name: 'Calmer strategies get more', weights: swing.map((s) => !(s > 0) ? 1 : Math.max(0.25, Math.round((low / s) * 20) / 20)) },
     { name: 'Halve whoever is far below its best', weights: items.map((x) => (x.fall >= x.limit / 2 ? 0.5 : 1)) },
   ].map((p) => {
     const curve = [];
