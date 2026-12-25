@@ -53,7 +53,7 @@ export function cleanEvents(list, markets) {
 export function checkProposal(raw, { markets, known }) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Refused('That is not a proposal');
   for (const key of Object.keys(raw)) if (!['title', 'claim', 'for', 'against', 'notes', 'web', 'rules'].includes(key)) throw new Refused(`A proposal cannot contain "${plain(key, 40)}"`);
-  const title = plain(raw.title, 80), claim = plain(raw.claim, 320);
+  const title = plain(raw.title, 80), claim = plain(raw.claim, 600);
   if (title.length < 3 || claim.length < 10) throw new Refused('A proposal needs a title and a claim');
   const cites = (list) => [...new Set((Array.isArray(list) ? list : []).filter((c) => typeof c === 'string'))].slice(0, 5);
   const pro = cites(raw.for), con = cites(raw.against), real = (id) => known.has(id);

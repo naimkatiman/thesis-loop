@@ -3,6 +3,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { makeDesk, RULES, idea, sign, failed, goLive } from './helpers.js';
 import { dice } from '../core/exam.js';
 
@@ -42,6 +43,8 @@ test('every screen draws in an empty desk, a practising one, a live one, a stopp
   d.person.retire(id, ''); drawAll(d, 'finished', id);
   body.kids = []; D.editSheet(d.view(), d.view().strategies[0], app(d, id)); D.limitsSheet(d.view(), app(d, id)); D.aiSheet(app(d, id));
   assert.ok(!/undefined|NaN/.test(body.text));
+  const page = readFileSync(new URL('../site/index.html', import.meta.url), 'utf8'), ids = body.all.map((e) => e.attrs.id ?? e.id).filter(Boolean);
+  for (const id of ids) assert.ok(!page.includes(`id="${id}"`), `${id} is used twice`);
 });
 
 for (const seed of [3, 11]) test(`a careless person pressing things for 11 months never breaks a screen (${seed})`, { timeout: 120_000 }, () => {

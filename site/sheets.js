@@ -24,6 +24,13 @@ const ASKS = {
   stop: ['Was the idea wrong?', 'You wrote down what would prove it wrong, and that has happened. Saying yes sells everything and writes it up.'],
 };
 
+/** What changes against the version that is running now, and how both did on the old prices. */
+function versus(st, now, ver) {
+  const a = st.exams[now]?.search, b = st.exams[ver.id]?.search, from = ver.parent === now ? ver.diff : [];
+  return [from.length ? h('div.diffs', {}, from.map(([k, x, y]) => h('p.diff', {}, h('span', {}, k), h('del', {}, x), h('ins', {}, y)))) : null,
+    a && b && h('table.compare', {}, h('tr', {}, h('td', {}), h('th.n', {}, 'Now'), h('th.n', {}, 'New')), [['Sharpe on old prices', two(a.sharpe), two(b.sharpe)], ['Worst fall there', `${a.fall.toFixed(0)}%`, `${b.fall.toFixed(0)}%`]].map((r) => h('tr', {}, h('td', {}, r[0]), h('td.n', {}, r[1]), h('td.n', {}, r[2]))))];
+}
+
 /** The request for a signature. It shows the exact version, what it failed, and the limits, and needs a deliberate hold. */
 export function ticketSheet(v, t, app) {
   const st = v.strategies.find((s) => s.id === t.strategy), ver = st?.versions.find((x) => x.id === t.version), [title, text] = t.kind === 'practice' && st.run ? ['Practise the changed version?', 'The present practice ends and a new one starts with pretend money. The 20 days start again.'] : ASKS[t.kind], exam = st?.exams[t.version], money = ['live', 'swap', 'renew'].includes(t.kind);
@@ -46,6 +53,7 @@ export function ticketSheet(v, t, app) {
       st && h('p.meta', {}, h('b', {}, st.title), `, version ${ver.n}, fingerprint `, h('code', {}, ver.id)),
       t.evidence?.plans && h('table.compare', {}, h('tr', {}, h('th', {}, 'On the old prices'), h('th.n', {}, 'Sharpe'), h('th.n', {}, 'Worst fall')), t.evidence.plans.map((p) => h('tr', {}, h('td', {}, p.name, h('small', {}, p.weights.map((w, k) => `${t.evidence.names[k]} ${Math.round(w * 100)}%`).join(', '))), h('td.n', {}, two(p.sharpe)), h('td.n', {}, `${p.fall}%`)))),
       t.evidence?.tried && [h('div.diffs', {}, ver.diff.map(([k, a, b]) => h('p.diff', {}, h('span', {}, k), h('del', {}, a), h('ins', {}, b)))), h('table.compare', {}, h('tr', {}, h('td', {}), h('th.n', {}, 'Now'), h('th.n', {}, 'New')), [['Sharpe on old prices', two(t.evidence.before), two(t.evidence.after)], ['Worst fall there', `${t.evidence.fallBefore}%`, `${t.evidence.fallAfter}%`], ['Since it started', pct(t.evidence.recentBefore), pct(t.evidence.recentAfter)]].map((r) => h('tr', {}, h('td', {}, r[0]), h('td.n', {}, r[1]), h('td.n', {}, r[2])))), h('p.fine', {}, `Best of ${t.evidence.tried} changes tried. With that many tries, some improvement is always luck.`)],
+      ['practice', 'trial'].includes(t.kind) && st.run && !t.evidence?.tried && versus(st, st.run.version, ver),
       ver && t.kind !== 'stop' && !t.evidence?.tried && h('dl.rules', {}, ver.lines.map(([k, x]) => h('div', {}, h('dt', {}, k), h('dd', {}, x)))),
       failed.length ? h('div.failed', {}, h('p', {}, h('b', {}, `It failed ${failed.length} of ${exam.checks.length} checks`)), h('ul.checks', {}, failed.map((c) => h('li.fail', {}, mark(false), h('span', {}, h('b', {}, c.name), h('small', {}, c.say))))), h('label.tick', { for: 'knows' }, understood, `I know it failed ${failed.length === 1 ? 'this check' : `these ${failed.length} checks`}`)) : null,
       money ? form : null, money ? h('p.fine', {}, `${usd(v.money.free)} is free on this desk. No market may hold more than ${v.limits.perMarket}% of the desk, whatever is approved here.`) : null,
@@ -60,8 +68,8 @@ export function editSheet(v, st, app) {
   sheet('Change the rules', (close) => {
     const body = h('div', {}), says = h('div.says', { 'aria-live': 'polite' }), save = btn('Save as a new version', async () => { try { await app.link.do('person', 'edit', st.id, spec, ''); close(); await app.refresh(); app.go('build', st.id); } catch (e) { says.replaceChildren(h('p.err', {}, e.message)); } }, 'main');
     const tell = () => { try { const c = check(spec, v.markets); says.replaceChildren(h('dl.rules', {}, describe(c).slice(0, 6).map(([k, x]) => h('div', {}, h('dt', {}, k), h('dd', {}, x))))); save.disabled = false; } catch (e) { says.replaceChildren(h('p.err', {}, e.message)); save.disabled = true; } };
-    const num = (id, label, get, set, props, unit) => { const f = field(id, label, get(), props, unit); f.querySelector('input').addEventListener('input', (e) => { set(e.target.value === '' ? NaN : Number(e.target.value)); tell(); }); return f; };
-    const pick = (id, label, options, value, set) => h('label.field', { for: id }, h('span', {}, label), h('span.in', {}, h('select', { id, onchange: (e) => { set(e.target.value); draw(); } }, options.map(([x, t]) => h('option', { value: x, selected: String(x) === String(value) }, t)))));
+    const num = (id, label, get, set, props, unit) => { const f = field(`e-${id}`, label, get(), props, unit); f.querySelector('input').addEventListener('input', (e) => { set(e.target.value === '' ? NaN : Number(e.target.value)); tell(); }); return f; };
+    const pick = (id, label, options, value, set) => h('label.field', { for: `e-${id}` }, h('span', {}, label), h('span.in', {}, h('select', { id: `e-${id}`, onchange: (e) => { set(e.target.value); draw(); } }, options.map(([x, t]) => h('option', { value: x, selected: String(x) === String(value) }, t)))));
     const draw = () => {
       const K = KINDS[spec.signal.kind], pair = spec.signal.on === 'pair';
       body.replaceChildren(
@@ -96,7 +104,8 @@ export function aiSheet(app) {
       app.sample && h('div.option', {}, h('h3', {}, 'Use your own Claude account'), h('p', {}, 'Works on this page without a key and counts towards your Claude plan. Claude asks you once before the first use.'), btn(app.aiVia === 'sample' ? 'In use' : 'Use it', () => { app.useSample(); close(); }, 'main')),
       app.canKey && h('div.option', {}, h('h3', {}, 'Use an Anthropic API key'), h('p', {}, server ? 'The key is kept in the memory of the app on this computer until you close it. It is not saved, logged or shown again. You can also start the app with ANTHROPIC_API_KEY set.' : 'The key stays in this tab and is gone when you close or reload it. It is not saved, and it is sent only to Anthropic.'),
         h('label.field', { for: 'key' }, h('span', {}, 'Your key'), key), h('p.fine', {}, 'Each question usually costs a few cents on your Anthropic account. The cost is shown after each one.'), h('div.act', {}, btn('Use this key', async () => { try { const k = key.value.trim(); key.value = ''; if (k.length < 20) throw new Error('That does not look like a key'); await app.useKey(k); close(); } catch (e) { fail(err, e); } }, 'main'), app.aiReady && app.aiVia !== 'sample' && btn('Forget the key', async () => { await app.useKey(''); close(); }, 'quiet'))),
-      err, h('label.tick', { for: 'web' }, h('input', { id: 'web', type: 'checkbox', checked: app.web, onchange: (e) => { app.web = e.target.checked; } }), 'Let the researcher search the web too. Slower, and costs more.'),
+      !app.sample && !app.canKey && h('p', {}, 'This page has no way to reach an AI right now. The app you run on your own computer can, with your own key.'),
+      err, (app.canKey || app.sampleWeb) && h('label.tick', { for: 'web' }, h('input', { id: 'web', type: 'checkbox', checked: app.web, onchange: (e) => { app.web = e.target.checked; } }), 'Let the researcher search the web too. Slower, and costs more.'),
     ];
   });
 }

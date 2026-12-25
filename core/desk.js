@@ -387,7 +387,7 @@ export function createDesk({ tape, events = [], mode = 'replay', today, window, 
     lessons: () => copy(lessonsOf().slice(-20)),
     propose: (raw, source = {}) => addIdea(raw, { by: ['house', 'ai', 'recorded', 'search'].includes(source.by) ? source.by : 'ai', model: plain(source.model, 60) }, 'agent'),
     amend: (strategy, rules, why) => { const st = find(strategy), id = addVersion(st, rules, why, 'agent'); takeExam(st, id, 'agent'); return id; },
-    doubt: (strategy, lines, source = {}) => { const st = find(strategy); st.doubts = { day: day(), model: plain(source.model, 60), lines: (Array.isArray(lines) ? lines : []).map((l) => plain(l, 280)).filter(Boolean).slice(0, 5) }; log('doubted', 'agent', { strategy: st.id, lines: st.doubts.lines.length }); return st.doubts.lines.length; },
+    doubt: (strategy, lines, source = {}) => { const st = find(strategy); st.doubts = { day: day(), model: plain(source.model, 60), lines: (Array.isArray(lines) ? lines : []).map((l) => plain(l, 480)).filter(Boolean).slice(0, 5) }; log('doubted', 'agent', { strategy: st.id, lines: st.doubts.lines.length }); return st.doubts.lines.length; },
     suggest: (kind, strategy, vid, why) => (['practice', 'trial', 'live'].includes(kind) ? ask(kind, strategy, vid, { by: 'agent', why }) : no('An agent can only suggest practice, a trial or going live')),
     /** An agent hears only how an idea did on the search prices. The held-back result goes to the person, so agents cannot tune to it. */
     test: (strategy, vid) => { const st = find(strategy), e = takeExam(st, version(st, vid).id, 'agent'); return copy(e.ok ? { ok: true, search: e.search, checks: e.checks.filter((c) => !['unseen', 'random', 'luck', 'trades'].includes(c.id)) } : e); },

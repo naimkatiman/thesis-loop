@@ -89,7 +89,7 @@ const app = {
   /** Run something that takes a moment: say what is happening, and show any refusal in words. */
   async run(text, job, quiet = false) {
     if (this.busy) return null;
-    this.busy = text; $('busy').hidden = quiet; $('busy').firstElementChild.textContent = text;
+    this.busy = text; $('toast').hidden = true; $('busy').hidden = quiet; $('busy').firstElementChild.textContent = text;
     try { const out = await job(); this.v = await this.link.view(); return out ?? true; } catch (e) { this.say(e.message, true); return null; } finally { this.busy = null; $('busy').hidden = true; this.draw(); }
   },
   say(text, bad = false) { const t = $('toast'); t.textContent = text; t.classList.toggle('bad', bad); t.hidden = false; clearTimeout(this.toast); this.toast = setTimeout(() => { t.hidden = true; }, Math.max(4000, text.length * 70)); },
@@ -99,7 +99,7 @@ const app = {
   },
   agentSide() { const l = this.link; return Object.fromEntries(['facts', 'events', 'propose', 'amend', 'suggest', 'doubt'].map((f) => [f, (...a) => l.do('agent', f, ...a)])); },
   async asker() {
-    if (this.aiVia === 'sample') return async ({ system, user, schema, web }) => { const text = `${system}\n\n${user}\n\nAnswer with one JSON object in this form and nothing else:\n${JSON.stringify(schema)}`; return { json: await this.sample.json(text, web && this.sampleWeb ? { webSearch: true } : {}), model: 'Claude, through your account' }; };
+    if (this.aiVia === 'sample') return async ({ system, user, schema, web }) => { const text = `${system}\n\n${user}\n\nAnswer with one JSON object in this form and nothing else:\n${JSON.stringify(schema)}`; try { return { json: await this.sample.json(text, web && this.sampleWeb ? { webSearch: true } : {}), model: 'Claude, through your account' }; } catch (e) { throw new Error({ rate_limited: 'Claude has had too many questions from you for now. Try again later', not_granted: 'Claude was not allowed on this page, so nothing was asked' }[e?.code] ?? `Claude did not answer. ${e?.message ?? ''}`); } };
     if (this.link.where === 'server') return (q) => this.link.ask(q);
     return claude({ key: () => this.key, browser: true });
   },
