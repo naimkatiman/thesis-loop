@@ -156,7 +156,8 @@ test('live closes join the record only when they overlap, agree and leave no hol
   assert.deepEqual(j.left, {}); assert.equal(j.markets.BTC.length, dayNumber('2026-12-25') - dayNumber(archive.from) + 1);
   const bad = join(archive, { ...ok, BTC: { source: 'Kraken', rows: rowsFrom('BTC', (v) => v * 2) }, ETH: { source: 'Kraken', rows: rowsFrom('ETH').filter(([d]) => d !== dayNumber('2026-08-01')) }, XRP: new FeedError('Kraken could not be reached') }, NOW);
   assert.match(bad.left.BTC, /differs from the record by 100%/); assert.match(bad.left.ETH, /no close for 2026-08-01/); assert.match(bad.left.XRP, /could not be reached/);
-  assert.deepEqual(Object.keys(bad.markets), ['LTC', 'LINK', 'GOLD']);
+  for (const m of ['BTC', 'ETH', 'XRP']) assert.equal(bad.markets[m].at(-1), null, 'no price is made up for the new days');
+  for (const m of ['LTC', 'LINK', 'GOLD']) assert.ok(bad.markets[m].at(-1) > 0);
   assert.throws(() => join(archive, {}, NOW), /No market has usable prices/);
 });
 
@@ -164,7 +165,7 @@ test('when a source fails the next one is tried, and when all fail it says so', 
   const t = dayNumber('2026-12-25') * 86400, tried = [];
   const get = async (url) => { tried.push(new URL(url).host); if (url.includes('kraken')) throw new Error('down'); if (url.includes('coinbase')) return reply([[t, 1, 1, 1, 90, 1], [t + 86400, 1, 1, 1, 95, 1]]); return reply({}, 500); };
   const r = await closes('BTC', { get, now: NOW });
-  assert.equal(r.source, 'Coinbase'); assert.deepEqual(r.rows, [[t / 86400, 90]]); assert.deepEqual(r.failed, ['Kraken could not be reached']);
+  assert.equal(r.source, 'Coinbase'); assert.deepEqual(r.rows, [[t / 86400, 90]]); assert.deepEqual(r.failed, ['Kraken could not be reached', 'Binance answered with error 500']);
   await assert.rejects(closes('BTC', { get: async () => reply({}, 503), now: NOW }), /Kraken answered with error 503; Coinbase answered with error 503; Binance/);
   await assert.rejects(closes('BTC', { get: async () => reply([[t - 9 * 86400, 1, 1, 1, 90, 1]]), now: NOW }), /old/);
 });

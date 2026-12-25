@@ -12,7 +12,7 @@ function viaServer(first, changed) {
     const out = await r.json().catch(() => ({})); if (!r.ok) throw new Error(out.error ?? 'Something went wrong'); return out.out;
   };
   let stream = null; const listen = () => { stream = new EventSource('./api/stream'); stream.onmessage = changed; }; listen();
-  return { where: 'server', mode: first.mode, view: async () => { const r = await fetch('./api/view'); if (!r.ok) throw new Error('The app on this computer has stopped. Start it again'); return r.json(); }, do: (side, fn, ...args) => post('./api/do', { side, fn, args }), reset: () => post('./api/reset', {}), key: (key) => post('./api/key', { key }), ask: ({ system, user, schema, web }) => post('./api/ask', { system, user, schema, web }) };
+  return { where: 'server', mode: first.mode, view: async () => { const r = await fetch('./api/view'); if (!r.ok) throw new Error('The app on this computer has stopped. Start it again'); return r.json(); }, do: (side, fn, ...args) => post('./api/do', { side, fn, args }), reset: (day) => post('./api/reset', { day }), key: (key) => post('./api/key', { key }), ask: ({ system, user, schema, web }) => post('./api/ask', { system, user, schema, web }) };
 }
 
 async function viaWorker(mode, changed) {
@@ -20,7 +20,7 @@ async function viaWorker(mode, changed) {
   const send = (m) => new Promise((ok, fail) => { const id = ++n; waiting.set(id, [ok, fail]); w.postMessage({ id, ...m }); });
   w.onmessage = ({ data }) => { if (data.changed) return changed(); if (data.note) return onNote(data.note); const [ok, fail] = waiting.get(data.id) ?? []; waiting.delete(data.id); if (data.error) fail?.(new Error(data.error)); else ok?.(data.value); };
   w.onerror = (e) => { e.preventDefault?.(); for (const [, fail] of waiting.values()) fail(new Error('The desk could not start in this browser')); waiting.clear(); };
-  const link = { where: 'browser', mode, view: () => send({ kind: 'view' }), do: (side, fn, ...args) => send({ kind: 'do', side, fn, args }), reset: () => send({ kind: 'reset' }), close: () => w.terminate(), set note(f) { onNote = f; } };
+  const link = { where: 'browser', mode, view: () => send({ kind: 'view' }), do: (side, fn, ...args) => send({ kind: 'do', side, fn, args }), reset: (day) => send({ kind: 'reset', args: [day] }), close: () => w.terminate(), set note(f) { onNote = f; } };
   link.lasting = (await send({ kind: 'start', mode })).lasting;
   return link;
 }

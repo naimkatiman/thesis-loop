@@ -9,7 +9,7 @@ import { readFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { extname, join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createHost } from '../core/host.js';
+import { createHost, SaveError } from '../core/host.js';
 import { Refused, plain } from '../core/rules.js';
 import { NEWS, parseNews, closes, quotes, PAIRS } from '../core/feeds.js';
 import { claude, AskFailed, MODEL } from '../core/claude.js';
@@ -27,12 +27,11 @@ export async function readNews(get = globalThis.fetch) {
 export async function start({ mode = 'live', port = 8790, folder = join(ROOT, '.desk', mode), get = globalThis.fetch, key = process.env.ANTHROPIC_API_KEY ?? '', every = 60_000, now, onOpen = () => {} } = {}) {
   let secret = key; // kept in this process only: never sent to the page, saved or logged
   const streams = new Set(), changed = () => { for (const s of streams) s.write('data: changed\n\n'); };
-  const host = await createHost({ mode, archive: json('data/prices.json'), events: json('data/events.json'), store: folderStore(folder), get, news: () => readNews(get), changed, now });
+  const store = folderStore(folder);
+  let host; try { host = await createHost({ mode, archive: json('data/prices.json'), events: json('data/events.json'), store, get, news: () => readNews(get), changed, now }); } catch (e) { store.release(); throw e; }
   // A pass that only the page opened from the printed address gets. Without it nothing here answers.
   const pass = randomBytes(24).toString('base64url'), invite = { code: randomBytes(18).toString('base64url') };
   const same = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(b); return x.length === y.length && timingSafeEqual(x, y); };
-  let queue = Promise.resolve();
-  const inTurn = (f) => { const p = queue.then(f); queue = p.catch(() => {}); return p; }; // one change at a time
 
   const server = createServer(async (req, res) => {
     const send = (code, body, type = 'application/json; charset=utf-8', extra = {}) => { res.writeHead(code, { 'content-type': type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'same-origin', 'x-frame-options': 'DENY', 'cross-origin-resource-policy': 'same-origin', ...extra }); res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body)); };
@@ -54,13 +53,14 @@ export async function start({ mode = 'live', port = 8790, folder = join(ROOT, '.
         // A page on another site can set none of these. A browser may leave out Origin on its own page, and then says so in Sec-Fetch-Site.
         const from = req.headers.origin, own = from && from !== 'null' ? names.some((n) => from === `http://${n}`) : req.headers['sec-fetch-site'] === 'same-origin';
         if (req.headers['x-thesis-loop'] !== '1' || !own) return send(403, { error: 'Requests must come from the app itself' });
-        let raw = '';
+        const parts = [];
         let size = 0;
-        for await (const part of req) { size += part.length; if (size > 5_000_000) return req.destroy(); if (size <= 200_000) raw += part; }
+        for await (const part of req) { size += part.length; if (size > 5_000_000) return req.destroy(); if (size <= 200_000) parts.push(part); }
         if (size > 200_000) return send(413, { error: 'Too much at once' });
-        const body = JSON.parse(raw || '{}');
-        if (url.pathname === '/api/do') { const out = await inTurn(() => host.do(String(body.side), String(body.fn), body.args)); changed(); return send(200, { out: out ?? null }); }
-        if (url.pathname === '/api/reset') { await inTurn(() => host.reset()); changed(); return send(200, { out: true }); }
+        const body = JSON.parse(Buffer.concat(parts).toString('utf8') || '{}');
+        if (!body || typeof body !== 'object') return send(400, { error: 'That is not a request' });
+        if (url.pathname === '/api/do') { const out = await host.do(String(body.side), String(body.fn), body.args); changed(); return send(200, { out: out ?? null }); }
+        if (url.pathname === '/api/reset') { await host.reset(body.day); changed(); return send(200, { out: true }); }
         if (url.pathname === '/api/key') { secret = plain(body.key, 300).replace(/\s/g, ''); return send(200, { out: Boolean(secret) }); }
         if (url.pathname === '/api/ask') { const { system, user, schema, web } = body; return send(200, { out: await claude({ key: secret, fetch: get })({ system: String(system), user: String(user), schema, web: Boolean(web) }) }); }
         return send(404, { error: 'Not found' });
@@ -71,15 +71,15 @@ export async function start({ mode = 'live', port = 8790, folder = join(ROOT, '.
       const page = await readFile(file).catch(() => null);
       return page ? send(200, page, TYPES[extname(file)], { 'cache-control': 'no-cache' }) : send(404, 'Not found', 'text/plain');
     } catch (e) {
-      if (e instanceof Refused || e instanceof AskFailed || e instanceof SyntaxError || e instanceof URIError) return send(400, { error: plain(e.message, 300) });
+      if (e instanceof Refused || e instanceof AskFailed || e instanceof SaveError || e instanceof SyntaxError || e instanceof URIError) return send(400, { error: plain(e.message, 300) });
       console.error('Something went wrong:', e?.stack?.split('\n').slice(0, 3).join(' ')); // the request itself is never printed
       return send(500, { error: 'Something went wrong. Nothing was changed' });
     }
   });
   await new Promise((ok, fail) => { server.once('error', fail); server.listen(port, '127.0.0.1', ok); });
-  const timer = mode === 'live' && every ? setInterval(() => inTurn(() => host.poll()), every) : null;
+  const timer = mode === 'live' && every ? setInterval(() => host.poll().catch(() => {}), every) : null;
   const address = `http://127.0.0.1:${server.address().port}`;
-  return { address, link: `${address}/open?code=${invite.code}`, host, close: () => { clearInterval(timer); for (const s of streams) s.end(); server.closeAllConnections(); return new Promise((ok) => server.close(ok)); } };
+  return { address, link: `${address}/open?code=${invite.code}`, host, close: () => { clearInterval(timer); for (const s of streams) s.end(); server.closeAllConnections(); store.release(); return new Promise((ok) => server.close(ok)); } };
 }
 
 async function check() {

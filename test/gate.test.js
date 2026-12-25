@@ -223,7 +223,7 @@ test('a full house does not stop the clock: what the desk may not suggest today 
 test('a fault half way through a day puts the desk back to its last good save', async () => {
   const { createHost } = await import('../core/host.js'), { readFileSync } = await import('node:fs');
   const read = (p) => JSON.parse(readFileSync(new URL(p, import.meta.url))), kept = { state: null, lines: [] }, archive = read('../data/prices.json');
-  const store = { load: async () => null, save: async (s) => { kept.state = s; }, line: (l) => { kept.lines.push(l); } };
+  const store = { load: async () => null, commit: async (lines, s) => { kept.lines.push(...lines); kept.state = s; } };
   const host = await createHost({ mode: 'replay', archive, events: read('../data/events.json'), store }), made = await host.do('person', 'idea', ['Bitcoin breaks out to new highs']);
   await host.do('person', 'test', [made.id]);
   const t = await host.do('person', 'ask', ['practice', made.id]); await host.do('person', 'sign', [t, host.view().tickets[0].digest, []]); await host.do('clock', 'next', [5]);

@@ -78,7 +78,7 @@ test('the whole loop over HTTP, saved to disk and opened again; the key is nowhe
     assert.equal((await act(app, c, 'host', 'verify')).json.out, null);
     await call(app, '/api/reset', { method: 'POST', headers: good(app, c), body: {} });
     assert.equal((await view()).strategies.length, 0);
-    assert.equal(readdirSync(join(folder, '..')).length, 2, 'the old desk is kept beside the new one');
+    assert.equal(readdirSync(join(folder, '..')).filter((f) => !f.endsWith('.lock')).length, 2, 'the old desk is kept beside the new one');
   } finally { await app.close(); }
   const other = readdirSync(join(folder, '..')).find((f) => f !== 'desk'), file = join(folder, '..', other, 'record.jsonl');
   writeFileSync(file, readFileSync(file, 'utf8').replace('"money":10000', '"money":99999'));

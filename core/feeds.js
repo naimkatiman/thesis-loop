@@ -59,43 +59,65 @@ const HISTORY = [
   ['Binance', (p) => `https://data-api.binance.vision/api/v3/klines?symbol=${p.binance}&interval=1d&limit=1000`, (j) => parse.binance(j)],
 ];
 
-/** Closed daily prices for one market, from the first source that answers. */
+/** Closed daily prices for one market, from the first source that answers, and a second one to hold them against. */
 export async function closes(market, { get = globalThis.fetch, now = Date.now(), wait = 12_000 } = {}) {
-  const today = Math.floor(now / 1000 / DAY), failed = [];
-  for (const [name, url, read] of HISTORY) {
+  const today = Math.floor(now / 1000 / DAY), failed = [], got = [];
+  const ask = async ([name, url, read]) => {
     try {
       const rows = read(await getJson(get, url(PAIRS[market]), wait), market).filter(([d]) => d < today); // today's candle is still moving
       if (!rows.length || rows.at(-1)[0] < today - 1) throw new FeedError('its newest close is old');
-      return { market, source: name, rows, failed };
+      got.push({ name, rows });
     } catch (e) { failed.push(`${name} ${e.message}`); }
-  }
-  throw new FeedError(failed.join('; '));
+  };
+  await Promise.all(HISTORY.slice(0, 2).map(ask));
+  if (got.length < 2) await ask(HISTORY[2]);
+  if (!got.length) throw new FeedError(HISTORY.map(([name]) => failed.find((f) => f.startsWith(name))).join('; '));
+  got.sort((a, b) => HISTORY.findIndex((h) => h[0] === a.name) - HISTORY.findIndex((h) => h[0] === b.name));
+  return { market, source: got[0].name, rows: got[0].rows, second: got[1] ?? null, failed };
 }
 
 export const quotes = async ({ get = globalThis.fetch, wait = 12_000 } = {}) => parse.ticker(await getJson(get, `https://api.kraken.com/0/public/Ticker?pair=${Object.values(PAIRS).map((p) => p.kraken).join(',')}`, wait));
 
+/** Prices of now, with any wild one left out unless a second source says the same. A single bad tick must not trip a loss limit. */
+export async function confirmed(prices, last, { get = globalThis.fetch, wait = 12_000 } = {}) {
+  const out = { ...prices }, odd = [];
+  await Promise.all(Object.entries(prices).map(async ([m, p]) => {
+    if (!(last[m] > 0) || Math.abs(p / last[m] - 1) <= 0.2) return;
+    try { const q = good((await getJson(get, `https://api.exchange.coinbase.com/products/${PAIRS[m].coinbase}/ticker`, wait))?.price); if (Math.abs(p / q - 1) <= 0.05) return; } catch { /* nobody to confirm it */ }
+    delete out[m]; odd.push(`${m} at ${p}`);
+  }));
+  return { prices: out, odd };
+}
+
 /**
  * Join the recorded archive to the live closes. They must overlap and agree, and no day may be missing in between.
- * A market that fails is left out and named.
+ * A new close needs a second source that agrees, or a move that is not wild. A market that fails gets no price for
+ * the new days and is named.
  */
 export function join(archive, results, now = Date.now()) {
   const base = makeTape(archive), end = Math.floor(now / 1000 / DAY) - 1, length = end - base.start + 1, markets = {}, left = {};
   for (const m of base.ids) {
-    const r = results[m];
+    const r = results[m], old = Array.from({ length }, (_, i) => (base.series[m][i] > 0 ? base.series[m][i] : null));
+    markets[m] = old;
     if (!r || r instanceof Error) { left[m] = r ? r.message : 'no answer'; continue; }
-    const s = Array.from({ length }, (_, i) => (base.series[m][i] > 0 ? base.series[m][i] : null)), from = s.findIndex((v) => v > 0);
-    let shared = 0, apart = 0;
+    const s = old.slice(), from = s.findIndex((v) => v > 0), check = new Map(r.second?.rows ?? []);
+    let shared = 0, apart = 0, doubt = '';
     for (const [d, p] of r.rows) {
       const i = d - base.start;
       if (i < from || i >= length) continue;
-      if (base.series[m][i] > 0) { shared++; apart = Math.max(apart, Math.abs(p / base.series[m][i] - 1)); } else s[i] = p; // the record stays as recorded
+      if (base.series[m][i] > 0) { shared++; apart = Math.max(apart, Math.abs(p / base.series[m][i] - 1)); continue; } // the record stays as recorded
+      const when = new Date(d * 864e5).toISOString().slice(0, 10), q = check.get(d), was = s[i - 1];
+      if (q > 0 && Math.abs(p / q - 1) > 0.03) doubt ||= `${r.source} and ${r.second.name} disagree about ${when}`;
+      else if (!(q > 0) && was > 0 && Math.abs(p / was - 1) > 0.3) doubt ||= `only ${r.source} has ${when}, and it moved ${((p / was - 1) * 100).toFixed(0)}%`;
+      s[i] = p;
     }
     const gap = s.findIndex((v, i) => i > from && v === null);
     if (gap >= 0) left[m] = `no close for ${new Date((base.start + gap) * 864e5).toISOString().slice(0, 10)}`;
     else if (shared && apart > 0.06) left[m] = `it differs from the record by ${(apart * 100).toFixed(0)}% on some days`;
+    else if (doubt) left[m] = doubt;
     else markets[m] = s;
   }
-  if (!Object.keys(markets).length) throw new FeedError(`No market has usable prices. ${grouped(left)}`);
+  if (Object.keys(left).length === base.ids.length) throw new FeedError(`No market has usable prices. ${grouped(left)}`);
   return { from: base.start, markets, left, source: [...new Set(Object.values(results).map((r) => r?.source).filter(Boolean))].join(', ') };
 }
 
@@ -110,7 +132,10 @@ const unescape = (s) => s.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').replace(/
 /** Read an RSS file as text. Tags are dropped, nothing in it is run or followed. */
 export function parseNews(xml, feed) {
   const out = [];
-  for (const [, item] of String(xml).slice(0, 2_000_000).matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/gi)) {
+  const text = String(xml).slice(0, 2_000_000);
+  for (let at = text.search(/<item\b/i), n = 0; at >= 0 && n < 500; n++) { // plain searching, so that a broken file cannot make this slow
+    const end = text.indexOf('</item>', at); if (end < 0) break;
+    const item = text.slice(at, Math.min(end, at + 20_000)); at = text.indexOf('<item', end);
     const pick = (tag) => unescape(item.match(new RegExp(`<${tag}\\b[^>]*>([\\s\\S]*?)</${tag}>`, 'i'))?.[1] ?? '').trim();
     const title = plain(pick('title').replace(/<[^>]*>/g, ''), 160), when = Date.parse(pick('pubDate')), kind = title && feed.kind(title);
     if (!kind || !Number.isFinite(when)) continue;
