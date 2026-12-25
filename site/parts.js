@@ -56,12 +56,12 @@ export function spark(values) {
 }
 
 /** One market on its way to the level its rule waits for. The picture of "watching". */
-export function wire({ prices, level, act, market }) {
+export function wire({ prices, level, market }) {
   const v = prices.filter((x) => x > 0), all = level > 0 ? [...v, level] : v, lo = Math.min(...all), hi = Math.max(...all), pad = (hi - lo) * 0.08 || 1, W = 600, H = 120, y = (x) => H - ((x - lo + pad) / (hi - lo + 2 * pad)) * H, now = v.at(-1);
-  const top = (x) => `${((y(x) / H) * 100).toFixed(1)}%`, close = level > 0 && Math.abs(y(level) - y(now)) < 26;
+  const top = (x) => `${((y(x) / H) * 100).toFixed(1)}%`;
   return h('div.wire', { role: 'img', 'aria-label': level > 0 ? `${market} is at ${price(now)}. The rule acts on a close past ${price(level)}.` : `${market} is at ${price(now)}.` },
     svg('svg', { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none', 'aria-hidden': 'true' }, level > 0 && svg('line', { x1: 0, x2: W, y1: y(level), y2: y(level), class: 'level' }), svg('path', { d: v.map((x, k) => `${k ? 'L' : 'M'}${((k / (v.length - 1)) * W).toFixed(1)} ${y(x).toFixed(1)}`).join('') })),
-    h('span.at', { style: { top: top(now) } }, price(now)), level > 0 && h(`span.lv${close ? (level > now ? '.above' : '.below') : ''}`, { style: { top: top(level) } }, `${act} ${price(level)}`));
+    h('span.at', { style: { top: top(now) } }, price(now)));
 }
 
 /** Press and hold to say yes: hard to do by accident, and letting go early does nothing. */

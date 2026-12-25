@@ -21,7 +21,7 @@ const app = {
   get selected() { return this.v?.strategies.find((s) => s.id === this.id) ?? this.v?.strategies.filter((s) => s.status !== 'retired').at(-1) ?? null; },
 
   // ---- moving around ----
-  go(stage, id) { if (id) this.id = id; if (stage !== this.stage) $('toast').hidden = true; this.flooded = false; if (location.hash.slice(1) !== stage) location.hash = stage; else this.show(); if (id || stage !== this.last) scrollTo(0, 0); this.last = stage; this.moved = true; },
+  go(stage, id) { if (id) this.id = id; this.flooded = false; if (location.hash.slice(1) !== stage) location.hash = stage; else this.show(); if (id || stage !== this.last) scrollTo(0, 0); this.last = stage; this.moved = true; },
   show() {
     const want = location.hash.slice(1); this.stage = DRAW[want] ? want : this.v?.strategies?.length && want !== 'start' ? (this.v.strategies.some((s) => s.run) ? 'live' : 'research') : 'start';
     this.draw();
@@ -190,13 +190,13 @@ async function boot() {
   const json = async (p) => { try { const r = await fetch(p); return r.ok ? await r.json() : null; } catch { return null; } };
   [app.opening, app.recorded] = await Promise.all([json('./data/opening.json'), json('./data/recorded-ai.json')]);
   if (app.recorded) app.recorded.n = dayNumber(app.recorded.day);
-  addEventListener('hashchange', () => { app.flooded = false; app.show(); });
+  addEventListener('hashchange', () => { app.flooded = false; app.moved = true; $('toast').hidden = true; app.show(); });
   app.v = { mode: remember('mode') === 'live' ? 'live' : 'replay', waiting: false, tickets: [], strategies: [], money: {}, today: 0, feed: { ok: true } };
   if (app.opening && !location.hash) { app.stage = 'start'; $('main').replaceChildren(...app.start()); app.ground(); }
   let queued = false;
   const changed = () => { if (queued || app.busy) return; queued = true; setTimeout(async () => { queued = false; if (!app.busy && !document.querySelector('dialog[open]')) await app.refresh().catch((e) => app.say(e.message, true)); }, 150); };
   try { app.link = await connect({ mode: root.dataset.live === 'off' ? 'replay' : app.v.mode, changed }); } catch (e) {
-    $('main').replaceChildren(h('header.top', {}, h('h1', {}, e.locked ? 'Open it from the terminal' : 'The desk could not open'), h('p.lede', {}, e.locked ? 'This app only answers a browser that was let in once. Look at the window where you started it: it prints an address to open, and a new one each time one is used.' : e.message)), !e.locked && location.hash !== '#start' ? h('div.act', {}, btn('Use the replay instead', () => { remember('mode', 'replay'); location.reload(); }, 'main')) : '');
+    $('main').replaceChildren(h('header.top', {}, h('h1', {}, e.locked ? 'Open it from the terminal' : 'The desk could not open'), h('p.lede', {}, e.locked ? 'This app only answers a browser that was let in once. Look at the window where you started it: it prints an address to open, and a new one each time one is used.' : e.message)), !e.locked && remember('mode') === 'live' ? h('div.act', {}, btn('Use the replay instead', () => { remember('mode', 'replay'); location.reload(); }, 'main')) : '');
     return;
   }
   app.link.note = (t) => app.say(t, true);

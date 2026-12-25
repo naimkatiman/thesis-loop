@@ -42,7 +42,7 @@ export function build(v, app) {
   const st = app.selected; if (!st) return noIdea(app, 'Nothing to build yet');
   const c = cur(st), e = st.exams[c.id], done = st.status === 'retired', cites = (list) => h('ul', {}, list.map((f) => h('li', {}, out(f.url, f.text)))), other = st.run && st.run.version !== c.id && st.challenger?.version !== c.id;
   return [
-    head(st.title, st.claim.replace(/[.\s]+$/, '') === st.title.replace(/[.\s]+$/, '') ? '' : st.claim, h('p.meta', {}, badge(st), ` ${SOURCES[st.source.by]}, ${date(st.day)}`),
+    head(st.title, st.claim.startsWith('The idea: ') || st.claim.replace(/[.\s]+$/, '') === st.title.replace(/[.\s]+$/, '') ? '' : st.claim, h('p.meta', {}, badge(st), ` ${SOURCES[st.source.by]}, ${date(st.day)}`),
       st.source.by === 'recorded' ? h('p.fine', {}, `Claude wrote this in December 2026 about ${date(st.day)}. It may know what happened next, so read it as an example.`) : st.source.by === 'ai' && v.mode === 'replay' ? h('p.fine', {}, 'An AI may remember what happened after this day. A good result here proves less than it seems.') : null,
       st.notes.length ? h('ul.notes', {}, st.notes.map((n) => h('li', {}, n))) : null,
       h('div.act', {}, !done && btn(e ? 'See the test' : 'Test it', () => (e ? app.go('test') : app.test(st)), 'main'), !done && btn('Change the rules', () => app.edit(st), 'quiet'), app.aiReady && !st.doubts && !done && btn('Ask the skeptic', () => app.doubt(st), 'quiet'))),
@@ -99,7 +99,7 @@ function runCard(v, st, r, app, title) {
   return h('article.run', {}, h('div.row', {}, h('h2', {}, btn(title ?? st.title, () => app.go('build', st.id), 'plain')), badge({ status: r.mode })),
     h('p.fine', {}, `Version ${ver.n}. ${ver.name}. Day ${r.days}. Approved until ${date(r.until)}`, r.mode === 'live' && left <= 30 && [' ', btn('Renew', () => app.ask('renew', st), 'link')], '.'),
     h('div.figures', {}, fig(usd(r.value), r.mode === 'live' ? 'worth now' : 'pretend money'), fig(pct(r.gain), 'since it started'), fig(pct(r.hold), 'if you had held'), r.mode === 'live' ? fig(`${r.fall.toFixed(1)}% of ${r.terms.fall}%`, 'loss limit used') : fig(`${Math.min(ver.practised, v.policy.practiceDays)} of ${v.policy.practiceDays}`, 'practice days')),
-    r.curve.length > 3 && chart({ yours: r.curve, from: r.start, to: v.today, name: 'Value' }),
+    r.curve.length > 3 && r.curve.some((x) => x !== r.curve[0]) && chart({ yours: r.curve, from: r.start, to: v.today, name: 'Value' }),
     r.open.length ? h('ul.open', {}, r.open.map((p) => h('li', {}, h('b', {}, `${p.side === 'short' ? 'Short ' : ''}${p.market}`), ` ${usd(p.worth)}, ${pct(p.pct)} since ${date(p.day, false)} at ${price(p.entry)}`))) : h('p', {}, 'Holding cash.'));
 }
 const fig = (n, l) => h('div', {}, h('b', {}, n), h('span', {}, l));
@@ -127,7 +127,7 @@ export function watch(v, app) {
   return [
     head(on.length ? 'Waiting for these prices' : 'Nothing to watch yet', on.length ? 'Each line is one market. The dashed level is the close at which the rule acts next.' : 'Start practice on an idea. Its prices, news and dates are then watched every day.'),
     on.map((s) => { const r = s.run, ver = s.versions.find((x) => x.id === r.version); return h('article.run', {}, h('div.row', {}, h('h2', {}, btn(s.title, () => app.go('live', s.id), 'plain')), badge({ status: r.mode })),
-      r.waiting.length ? h('div.wires', {}, r.waiting.map((w) => h('div', {}, h('h3', {}, w.market, h('span.away', {}, w.level ? `${Math.abs(w.away).toFixed(1)}% to go` : '')), wire({ prices: v.prices[w.market].year.concat(w.price), level: w.level, act: act(w), market: w.market }), !w.level && h('p.fine', {}, `${w.note.replace(/^./, (c) => c.toUpperCase())}.`)))) : h('p', {}, 'A pair acts on two prices at once, so there is no single level to wait for.'),
+      r.waiting.length ? h('div.wires', {}, r.waiting.map((w) => h('div', {}, h('h3', {}, w.market, h('span.away', {}, w.level ? `${act(w)} ${price(w.level)}, ${Math.abs(w.away).toFixed(1)}% away` : '')), wire({ prices: v.prices[w.market].year.concat(w.price), level: w.level, market: w.market }), !w.level && h('p.fine', {}, `${w.note.replace(/^./, (c) => c.toUpperCase())}.`)))) : h('p', {}, 'A pair acts on two prices at once, so there is no single level to wait for.'),
       h('p', {}, ver.lines.filter(([a]) => a === 'Review' || a === 'Wrong if').map(([a, b]) => `${a === 'Review' ? 'Looks again' : 'Wrong if'} ${low(b)}.`).join(' ')), h('p.fine', {}, story(s)),
       h('div.act', {}, btn('Look for a better version', () => app.look(s), 'quiet'), app.aiReady && btn('Ask Claude for one change', () => app.retune(s), 'quiet'))); }),
     h('section', {}, h('h2', {}, 'Search for new ideas'),

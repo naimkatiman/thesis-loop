@@ -171,7 +171,7 @@ export function readIdea(text, markets, way = null) {
   return {
     ok: true, understood, cannot,
     proposal: {
-      title: t.length > 60 ? t.slice(0, 57).replace(/\s\S*$/, '') + '…' : t, claim: t.length >= 10 ? t : `The idea: ${t}`, for: [], against: [],
+      title: t.length > 60 ? t.slice(0, 57).replace(/\s\S*$/, '') + '…' : way ? `${t}, ${way}` : t, claim: t.length >= 10 ? t : `The idea: ${t}`, for: [], against: [],
       notes: [`Read as: ${understood.join('. ')}.`, ...(cannot.length ? [`Not used: ${cannot.join(', ')}. The rules cannot express that.`] : [])],
       rules: check({ legs, signal: { on: pair ? 'pair' : 'each', kind, a, b }, stop: safe, calm: kind === 'dip' ? 0 : 40, maxDays: most, review: plan(), wrongIf }, markets),
     },

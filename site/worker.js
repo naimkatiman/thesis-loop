@@ -18,7 +18,7 @@ async function shelf(key) {
 function alone(mode) {
   if (!navigator.locks) return Promise.resolve();
   const wait = new AbortController(), timer = setTimeout(() => wait.abort(), 1500);
-  return new Promise((ok, fail) => { navigator.locks.request(`thesis-loop-${mode}`, { signal: wait.signal }, () => { clearTimeout(timer); ok(); return new Promise(() => {}); }).catch(() => fail(new Error('This desk is open in another tab. Use that one, or close it and load this page again'))); });
+  return new Promise((ok, fail) => { navigator.locks.request(`thesis-loop-${mode}`, { signal: wait.signal }, () => { clearTimeout(timer); ok(); return new Promise(() => {}); }).catch(() => fail(new Error('This desk is open in another tab. Use that one, or close it and load this page again.'))); });
 }
 
 let host = null, queue = Promise.resolve();
