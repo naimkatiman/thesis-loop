@@ -144,7 +144,7 @@ export function describe(spec) {
   lines.push(['Size', spec.calm ? `Smaller when the market swings more than ${spec.calm}% a year` : 'Always the full share']);
   const looks = [`every ${spec.review.every} days`];
   if (spec.review.move) looks.push(`after a ${spec.review.move}% move in a week`);
-  if (spec.review.events.length) looks.push(`after ${list(spec.review.events.map((e) => ({ rates: 'a rate decision', rules: 'a new law or ruling', network: 'a network upgrade', news: 'a matching headline' }[e])))}`);
+  if (spec.review.events.length) looks.push(`after ${list(spec.review.events.map((e) => ({ rates: 'a rate decision', rules: 'a new law or ruling', network: 'a network upgrade', news: 'a matching headline' }[e])), 'or')}`);
   lines.push(['Review', list(looks, 'or').replace(/^./, (c) => c.toUpperCase())]);
   if (spec.wrongIf.length) {
     lines.push(['Wrong if', list(spec.wrongIf.map((w) => ({
