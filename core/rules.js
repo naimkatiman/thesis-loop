@@ -111,18 +111,30 @@ const pct = (v) => `${+(v * 100).toFixed(1)}%`;
 export function describe(spec) {
   const { a, b, kind, on } = spec.signal;
   const pair = on === 'pair', long = spec.legs.filter((l) => l.side === 'long'), short = spec.legs.filter((l) => l.side === 'short');
-  const what = pair ? `the price of ${spec.legs[0].market} measured in ${spec.legs[1].market}` : 'a market';
-  const its = pair ? 'that' : 'its';
+  const what = pair ? `the price of ${spec.legs[0].market} measured in ${spec.legs[1].market}` : 'a market', its = pair ? 'the' : 'its', drop = Math.round((100 * b) / (100 + b));
   const enter = {
-    breakout: `${what} closes above ${its === 'its' ? 'its highest close' : 'the highest close'} of the last ${a} days`,
-    trend: `the ${a}-day average of ${what} rises above ${its === 'its' ? 'its' : 'the'} ${b}-day average`,
+    breakout: `${what} closes above ${its} highest close of the last ${a} days`,
+    trend: `the ${a}-day average of ${what} rises above ${its} ${b}-day average`,
     momentum: `${what} is up more than ${b}% over ${a} days`,
-    dip: `${what} closes ${b}% or more below its ${a}-day average`,
+    dip: `${what} closes ${b}% or more below ${its} ${a}-day average`,
   }[kind];
   const leave = {
     breakout: `it closes below its lowest close of the last ${b} days`,
     trend: `the ${a}-day average falls back below the ${b}-day average`,
     momentum: `the ${a}-day change drops to zero or less`,
+    dip: `it is back at its ${a}-day average`,
+  }[kind];
+  // a short follows the same rule upside down, so it gets its own sentences
+  const enterShort = {
+    breakout: `a market closes below its lowest close of the last ${a} days`,
+    trend: `the ${a}-day average of a market falls below its ${b}-day average`,
+    momentum: `a market is down more than ${drop}% over ${a} days`,
+    dip: `a market jumps about ${Math.round((100 * b) / (100 - b))}% or more above its ${a}-day average`,
+  }[kind];
+  const leaveShort = {
+    breakout: `it closes above its highest close of the last ${b} days`,
+    trend: `the ${a}-day average rises back above the ${b}-day average`,
+    momentum: `the ${a}-day change is back at zero or more`,
     dip: `it is back at its ${a}-day average`,
   }[kind];
   const lines = [];
@@ -133,10 +145,10 @@ export function describe(spec) {
       ...(short.length ? [`short ${list(short.map((l) => `${l.market} (${pct(l.share)})`))}`] : []),
     ]).replace(/^./, (c) => c.toUpperCase()) + (spec.legs.length > 1 ? ', each on its own signal' : '')]);
   }
-  const mirrored = short.length && !pair;
-  lines.push(['Get in', `When ${enter}${mirrored ? '. Shorts use the same rule upside down' : ''}`]);
-  lines.push(['Get out', `When ${leave}`]);
-  if (spec.filter) lines.push(['Only if', spec.legs.every((l) => l.side === 'long') && spec.signal.on === 'each' ? `The price is above its ${spec.filter}-day average` : `The price is on the right side of its ${spec.filter}-day average: above to buy, below to short`]);
+  const say = (up, down) => (pair || !short.length ? `When ${up}` : !long.length ? `When ${down}` : `To buy, when ${up}. To short, when ${down}`);
+  lines.push(['Get in', say(enter, enterShort)]);
+  lines.push(['Get out', !pair && short.length && long.length ? `For what was bought, when ${leave}. For a short, when ${leaveShort}` : say(leave, leaveShort)]);
+  if (spec.filter) lines.push(['Only if', !pair && !short.length ? `The price is above its ${spec.filter}-day average` : !pair && !long.length ? `The price is below its ${spec.filter}-day average` : `The price is on the right side of its ${spec.filter}-day average: above to buy, below to short`]);
   const guards = [];
   if (spec.stop) guards.push(`${spec.stop}% against the entry price`);
   if (spec.trail) guards.push(`${spec.trail}% back from its best close`);

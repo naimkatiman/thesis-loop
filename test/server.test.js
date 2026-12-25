@@ -108,7 +108,7 @@ test('live: a new close moves the desk on, an outage trades nothing and says so,
   const view = async () => (await call(app, '/api/view', { headers: { cookie: c } })).json;
   let v = await view();
   assert.equal(v.today, dayNumber('2026-12-19')); assert.equal(v.feed.ok, true); assert.equal(v.feed.source, 'Kraken'); assert.equal(v.mode, 'live');
-  const id = (await act(app, c, 'person', 'idea', 'Bitcoin trend')).json.out.id;
+  const id = (await act(app, c, 'person', 'idea', 'Bitcoin uptrend')).json.out.id;
   await act(app, c, 'person', 'test', id);
   const t = (await act(app, c, 'person', 'ask', 'practice', id)).json.out;
   await act(app, c, 'person', 'sign', t, (await view()).tickets.find((x) => x.id === t).digest);

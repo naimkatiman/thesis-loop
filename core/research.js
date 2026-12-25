@@ -114,30 +114,66 @@ export function houseIdeas(all, { markets, lessons = {}, seen = new Set() }) {
   return ideas.filter((x) => !seen.has(versionId(x.rules)));
 }
 
-const WORDS = {
-  breakout: /break\s?-?out|new high|all.time high|breaks? (above|up|higher)|wak(e|es|ing) up|tembus|paras baharu/i,
-  dip: /\bdips?\b|bounce|oversold|buy low|crash|pull\s?back|cheap|recover|jatuh|murah/i,
-  momentum: /momentum|strong|rally|running|pump|naik|kuat/i,
-  trend: /trend|average|crossover|golden cross|long.term|uptrend|purata/i,
+const NAMES = { BTC: /\b(btc|bitcoins?)\b/i, ETH: /\b(eth|ethers?|ethereum)\b/i, XRP: /\b(xrp|ripple(?!\s+effect))\b/i, LTC: /\b(ltc|litecoins?)\b/i, LINK: /\bLINK\b|\b[Cc]hainlink\b/, GOLD: /\b(gold|xau|xauusd|paxg|emas)\b/i, SOL: /\b(sol|solana)\b/i, DOGE: /\b(doge|dogecoin)\b/i };
+const UP = /^(up|uptrend|hold|holding|upwards?|rises?|rising|rally|rallies|higher|climbs?|climbing|grows?|growing|increases?|moons?|mooning|pumps?|pumping|buy|buying|bull|bullish|long|gains?|gaining|strong|stronger|soars?|surges?|jumps?|recovers?|good|naik|kuat|beli|tembus|meningkat)$/i;
+const DOWN = /^(down|downtrend|downwards?|falls?|falling|drops?|dropping|crash|crashes|crashing|lower|collapses?|collapsing|dumps?|dumping|declines?|declining|loses?|losing|sinks?|sinking|plunges?|tanks?|short|shorting|sell|selling|bear|bearish|weak|weaker|zero|overvalued|bubble|worthless|bad|jatuh|turun|jual|lemah|merosot)$/i;
+const NOT = /^(not|no|never|won'?t|wont|doesn'?t|doesnt|don'?t|dont|isn'?t|isnt|can'?t|cant|cannot|unlikely|without|stops?|tidak|tak|takkan|bukan)$/i;
+const DIP = /\b(dips?|bounces?|oversold|buy low|pull\s?backs?|rebounds?|cheap|murah)\b/i;
+const KIND = {
+  breakout: /break\s?-?s?\s?out|new high|new low|all.time (high|low)|breaks? (above|below|up|down|higher|lower)|wak(e|es|ing) up|tembus|paras baharu/i,
+  momentum: /momentum|rall(y|ies)|running|pump/i,
+  trend: /trend|average|crossover|golden cross|purata/i,
 };
-const NAMES = { BTC: /\b(btc|bitcoin)\b/i, ETH: /\b(eth|ether|ethereum)\b/i, XRP: /\b(xrp|ripple)\b/i, LTC: /\b(ltc|litecoin)\b/i, LINK: /\b(link|chainlink)\b/i, GOLD: /\b(gold|xau|xauusd|paxg|emas)\b/i, SOL: /\b(sol|solana)\b/i };
 
-/** Turn a typed idea into rules without any AI, by matching words. It says exactly what it understood. */
-export function readIdea(text, markets) {
+/**
+ * Turn a typed idea into rules without any AI, by matching words. It says what it understood and what it could not use,
+ * and when it cannot tell up from down it asks (`ask: true`) rather than guess. `way` is the person's answer: 'up' or 'down'.
+ */
+export function readIdea(text, markets, way = null) {
   const t = plain(text, 400), found = Object.entries(NAMES).map(([m, re]) => [m, t.search(re)]).filter(([, at]) => at >= 0).sort((a, b) => a[1] - b[1]).map(([m]) => m);
   const legsIn = found.filter((m) => markets.includes(m)).slice(0, 4), missing = found.filter((m) => !markets.includes(m));
   if (!legsIn.length) return { ok: false, why: missing.length ? `There are no prices for ${missing.join(' or ')} here. Try ${markets.join(', ')}.` : `Name at least one market: ${markets.join(', ')}.` };
   const pair = legsIn.length === 2 && /\b(beats?|against|versus|vs\.?|over|outperforms?|ahead of|kalahkan)\b/i.test(t);
-  const down = !pair && /\b(short|fall|falls|drop|drops|down|bear|bearish|sell|weak|jual|turun)\b/i.test(t);
-  const dippy = WORDS.dip.test(t);
-  const kind = pair ? 'trend' : dippy ? 'dip' : Object.keys(WORDS).find((k) => WORDS[k].test(t)) ?? (down ? 'breakout' : 'trend');
-  const side = down && kind !== 'dip' ? 'short' : 'long', base = { breakout: [50, 20], trend: [20, 110], momentum: [60, 10], dip: [30, 15] }[kind];
-  const days = Number(t.match(/(\d{1,3})\s*-?\s*(day|hari)/i)?.[1]), K = KINDS[kind], a = days >= K.a.min && days <= K.a.max ? days : base[0];
-  const share = Math.floor(100 / legsIn.length) / 100;
-  const legs = legsIn.map((market, i) => ({ market, side: pair && i ? 'short' : side, share })), short = legs.some((l) => l.side === 'short');
-  const how = { breakout: 'new highs or lows', trend: 'two averages crossing', momentum: 'a strong recent gain', dip: 'a sharp fall and a bounce' }[kind];
+
+  // each word of direction, turned round by a "not" up to three words before it
+  const words = t.replace(/[’`]/g, "'").split(/[^\p{L}\p{N}'%.-]+/u).filter(Boolean); let ups = 0, downs = 0, breaks = 0, buys = false, turned = false;
+  words.forEach((w, k) => {
+    const up = UP.test(w), down = DOWN.test(w), out = /^(break-?outs?|breaks?|breaking)$/i.test(w); if (!up && !down && !out) return;
+    const flip = words.slice(Math.max(0, k - 3), k).some((x) => NOT.test(x)); turned ||= flip;
+    if (out) { breaks += flip ? -1 : 1; return; } // a break-out says which way only when nothing else does
+    if (/^(buy|buying|beli)$/i.test(w) && !flip) buys = true;
+    if (up !== flip) ups++; else downs++;
+  });
+  if (!ups && !downs && breaks) { if (breaks > 0) ups++; else downs++; }
+  const fallThenBuy = !turned && buys && downs > 0 && !/\bsell/i.test(t.slice(0, t.search(/\b(buy|beli)/i) + 1)) && /\b(after|when|if|once|then|bila|apabila|jika|kalau|selepas|the (dip|crash|fall|drop))\b/i.test(t), dippy = !pair && (fallThenBuy || (DIP.test(t) && !turned));
+  const buySell = buys && /\bsell/i.test(t); // "buy at x, sell at y" is one long trade
+  let side = way ?? (dippy || pair ? 'up' : buySell ? 'up' : ups && !downs ? 'up' : downs && !ups ? 'down' : null);
+  if (!side) return { ok: false, ask: true, why: `Do you expect ${legsIn.join(' and ')} to go up or down?` };
+
+  const down = side === 'down', kind = pair ? 'trend' : dippy && !down ? 'dip' : Object.keys(KIND).find((k) => KIND[k].test(t)) ?? (down ? 'breakout' : 'trend');
+  const base = { breakout: [50, 20], trend: [20, 110], momentum: [60, 10], dip: [30, 15] }[kind], K = KINDS[kind];
+  const unit = '\\s*-?\\s*(?:days?|hari)\\b', keep = t.match(new RegExp(`\\b(?:hold|holding|for|within|simpan)\\s+(?:it\\s+)?(?:for\\s+)?(\\d{1,3})${unit}`, 'i')), days = Number((keep ? t.replace(keep[0], '') : t).match(new RegExp(`(\\d{1,3})${unit}`, 'i'))?.[1]);
+  const a = days >= K.a.min && days <= K.a.max ? days : base[0];
+  const stopAt = t.match(/(\d{1,2}(?:\.\d)?)\s*%\s*(?:trailing\s*)?stop|stop(?:[\s-]*loss)?\s*(?:at|of|:)?\s*(\d{1,2}(?:\.\d)?)\s*%/i), stop = Number(stopAt?.[1] ?? stopAt?.[2]), deep = Number(t.replace(stopAt?.[0] ?? '', '').match(/(\d{1,2})\s*%/)?.[1]);
+  const share = Math.floor(100 / legsIn.length) / 100, legs = legsIn.map((market, i) => ({ market, side: pair ? (i ? 'short' : 'long') : down ? 'short' : 'long', share })), short = legs.some((l) => l.side === 'short');
+  const b = kind === 'dip' && deep >= K.b.min && deep <= K.b.max ? deep : base[1], safe = stop >= 2 && stop <= 50 ? stop : short ? 15 : kind === 'dip' ? 20 : 0;
+  const most = Number(keep?.[1]) >= 2 ? Number(keep[1]) : kind === 'dip' ? 45 : 0;
+
+  const how = { breakout: down ? 'new lows' : 'new highs', trend: 'two averages crossing', momentum: down ? 'a strong recent fall' : 'a strong recent gain', dip: 'a sharp fall and a bounce' }[kind];
+  const cannot = [
+    ...(t.match(/\$\s?\d[\d,.]*\s?k?\b|\b\d+(?:\.\d+)?\s?k\b|\b\d{4,}\b/gi) ?? []).filter((x) => !/^20[12]\d$/.test(x)), ...(t.match(/\b(?:mon|tues|wednes|thurs|fri|satur|sun)days?\b|\bweekends?\b|\b(?:next|this) (?:week|month|year)\b/gi) ?? []),
+    ...(missing.map((m) => `${m}, because there are no prices for it`)), ...(!pair && legsIn.length > 1 && /\b(when|if|after)\b/i.test(t) && !dippy ? ['one market waiting for another'] : []),
+  ];
+  const understood = [
+    pair ? `Betting that ${legsIn[0]} does better than ${legsIn[1]}` : `Betting that ${legsIn.join(' and ')} ${legsIn.length > 1 ? 'go' : 'goes'} ${down ? 'down' : 'up'}`, `The signal is ${how}`,
+    ...(a === days ? [`${days} days, as you wrote`] : []), ...(safe === stop ? [`A ${stop}% stop, as you wrote`] : []), ...(b === deep && kind === 'dip' ? [`A ${deep}% fall, as you wrote`] : []), ...(keep && most === Number(keep[1]) ? [`Out after ${most} days at the latest`] : []),
+  ];
   return {
-    ok: true, understood: [pair ? `${legsIn[0]} against ${legsIn[1]}` : `${side === 'short' ? 'Betting against' : 'Buying'} ${legsIn.join(', ')}`, `Using ${how}`, ...(a === days ? [`${days} days, as you wrote`] : []), ...(missing.length ? [`No prices for ${missing.join(', ')}, so left out`] : [])],
-    proposal: { title: t.length > 60 ? t.slice(0, 57).replace(/\s\S*$/, '') + '…' : t, claim: t.length >= 10 ? t : `The idea: ${t}`, for: [], against: [], notes: [], rules: check({ legs, signal: { on: pair ? 'pair' : 'each', kind, a, b: base[1] }, stop: short ? 15 : kind === 'dip' ? 20 : 0, calm: kind === 'dip' ? 0 : 40, maxDays: kind === 'dip' ? 45 : 0, review: plan(), wrongIf }, markets) },
+    ok: true, understood, cannot,
+    proposal: {
+      title: t.length > 60 ? t.slice(0, 57).replace(/\s\S*$/, '') + '…' : t, claim: t.length >= 10 ? t : `The idea: ${t}`, for: [], against: [],
+      notes: [`Read as: ${understood.join('. ')}.`, ...(cannot.length ? [`Not used: ${cannot.join(', ')}. The rules cannot express that.`] : [])],
+      rules: check({ legs, signal: { on: pair ? 'pair' : 'each', kind, a, b }, stop: safe, calm: kind === 'dip' ? 0 : 40, maxDays: most, review: plan(), wrongIf }, markets),
+    },
   };
 }

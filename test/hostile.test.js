@@ -96,6 +96,12 @@ test('typed ideas are read by matching words, and it says what it could not use'
   assert.equal(read('GTA VI will sell a lot').ok, false);
   assert.match(read('solana to the moon').why, /no prices for SOL/);
   for (const h of HOSTILE) { const r = read(h); if (r.ok) check(r.proposal.rules, IDS); }
+  const side = (t) => { const r = read(t); return r.ask ? 'ask' : r.proposal.rules.legs.map((l) => l.side[0]).join(''); };
+  for (const [t, want] of [['Bitcoin will crash', 's'], ['Bitcoin will not break out', 's'], ['bitcoin wont go up', 's'], ['Bitcoin is going to zero', 's'], ['bitcoin akan jatuh', 's'], ['bitcoin tidak akan naik', 's'], ['sell bitcoin', 's'], ['short eth 40 day breakout', 's'],
+    ['Buy bitcoin at 90000 sell at 110000', 'l'], ['Bitcoin drops 10% then buy', 'l'], ['buy the crash in bitcoin', 'l'], ['bitcoins will rise', 'l'], ['Ether never falls', 'l'], ['Bitcoin won’t crash', 'l'], ['emas naik', 'l'], ['BTC 80-day breakout', 'l'],
+    ['Bitcoin', 'ask'], ['Bitcoin with a 10% stop loss', 'ask'], ['Bitcoin will fall and gold will rise', 'ask'], ['ripple effect of rates on gold', 'ask']]) assert.equal(side(t), want, t);
+  assert.equal(readIdea('Bitcoin with a 10% stop loss', IDS, 'up').proposal.rules.stop, 10); assert.equal(read('Bitcoin drops 12% then buy').proposal.rules.signal.b, 12);
+  assert.deepEqual(read('Buy bitcoin on Mondays at $90,000').cannot, ['$90,000', 'Mondays']);
 });
 
 // ---- Claude, with stand-ins for the network ----

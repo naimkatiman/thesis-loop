@@ -422,7 +422,12 @@ export function createDesk({ tape, events = [], mode = 'replay', today, window, 
       if (!all.length) no('Nothing new stands out in the facts today. Move on a few weeks, or type your own idea');
       return { tried: all.length, above: tried.slice(0, 3).filter((x) => x.above > 0).length, ids: tried.slice(0, 3).map(({ p }) => addIdea(p, { by: 'house', tried: all.length }, 'agent')) };
     },
-    idea: (text) => { const r = readIdea(text, tape.ids); if (!r.ok) no(r.why); return { id: addIdea(r.proposal, { by: 'you' }, 'person'), understood: r.understood }; },
+    idea: (text, way) => {
+      const r = readIdea(text, tape.ids, way === 'up' || way === 'down' ? way : null);
+      if (r.ask) return { ask: r.why };
+      if (!r.ok) no(r.why);
+      try { return { id: addIdea(r.proposal, { by: 'you' }, 'person'), understood: r.understood, cannot: r.cannot }; } catch (e) { if (e.same) return { id: e.same, already: true, understood: r.understood, cannot: r.cannot }; throw e; }
+    },
     edit: (strategy, rules, why) => { const st = find(strategy), id = addVersion(st, rules, why || 'You changed it', 'person'); st.current = id; return id; },
     choose: (strategy, vid) => { const st = find(strategy); st.current = version(st, vid).id; return true; },
     test: (strategy, vid) => copy(takeExam(find(strategy), vid ?? find(strategy).current, 'person')),
