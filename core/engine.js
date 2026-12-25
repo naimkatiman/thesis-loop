@@ -148,7 +148,8 @@ export function closeAll(book, tape, i, why, tag, costs = COSTS) {
  * Trade one daily close. Returns the closed trades and the orders placed.
  * wall(leg, amount) may shrink an order or refuse it (0); it can never raise one.
  */
-export function step(book, spec, sig, tape, i, { costs = COSTS, wall = null, weight = 1, join = false } = {}) {
+export function step(book, spec, sig, tape, i, { costs = COSTS, wall = null, weight = 1, join = false, resumed = false } = {}) {
+  if (resumed) book.joined = false;
   const day = tape.start + i, closed = [], orders = [], pair = spec.signal.on === 'pair';
   const ready = (m) => tape.series[m][i] > 0;
   for (const p of Object.values(book.pos)) {
@@ -165,6 +166,7 @@ export function step(book, spec, sig, tape, i, { costs = COSTS, wall = null, wei
     const against = dir * (price / p.entry - 1) * 100, back = dir * (price / p.best - 1) * 100;
     if (spec.stop && against <= -spec.stop) leaving.push([leg.market, `Stop: ${Math.abs(against).toFixed(1)}% against the entry`, 'stop']);
     else if (sig[k].leave[i]) leaving.push([leg.market, 'The exit rule', 'rule']);
+    else if (resumed && !sig[k].hold[i] && day - p.day > 1) leaving.push([leg.market, 'The move ended while the app was off', 'rule']);
     else if (spec.trail && back <= -spec.trail) leaving.push([leg.market, `Trailing stop: ${Math.abs(back).toFixed(1)}% back from its best`, 'trail']);
     else if (spec.maxDays && day - p.day >= spec.maxDays) leaving.push([leg.market, `Time limit of ${spec.maxDays} days`, 'time']);
   });
@@ -201,6 +203,20 @@ export function step(book, spec, sig, tape, i, { costs = COSTS, wall = null, wei
   book.peak = Math.max(book.peak, now);
   book.curve.push(now);
   return { closed, orders, equity: now };
+}
+
+/** A day that passed while the app was off: the money is counted, but nothing could have been traded. */
+export function idle(book, tape, i, costs = COSTS) {
+  for (const p of Object.values(book.pos)) {
+    const price = tape.series[p.market][i], long = p.side === 'long';
+    if (!(price > 0)) continue;
+    if (!long) { const c = p.qty * price * costs.borrow; book.cash -= c; book.borrow += c; }
+    p.best = long ? Math.max(p.best, price) : Math.min(p.best, price);
+    p.worst = long ? Math.min(p.worst, price) : Math.max(p.worst, price);
+  }
+  const now = equity(book, tape, i);
+  book.peak = Math.max(book.peak, now);
+  book.curve.push(now);
 }
 
 /** Replay a stretch of the tape. `to` is included. */

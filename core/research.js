@@ -33,15 +33,18 @@ export function facts(tape, i) {
 /** Events that were public before today. The tape has days without hours, so an event counts from the next day. */
 export const eventsUpTo = (events, today, days = 60) => events.filter((e) => e.n < today && e.n >= today - days);
 
+/** Only plain https links survive, without a name or password in them. */
+export function safeUrl(value) {
+  try { const u = new URL(value); return u.protocol === 'https:' && !u.username && !u.password ? u.href.slice(0, 400) : ''; } catch { return ''; }
+}
+
 /** Clean events from any source. The text is kept as text; only the kind, the day and the markets can start anything. */
 export function cleanEvents(list, markets) {
   const out = [];
   for (const e of Array.isArray(list) ? list : []) {
     const day = typeof e?.day === 'string' && /^\d{4}-\d\d-\d\d$/.test(e.day) ? dayNumber(e.day) : NaN, title = plain(e?.title, 160);
     if (!Number.isFinite(day) || !title || !EVENT_KINDS.includes(e.kind)) continue;
-    let url = '';
-    try { const u = new URL(e.url); if (u.protocol === 'https:' && !u.username && !u.password) url = u.href.slice(0, 400); } catch { /* no link */ }
-    out.push({ id: `event.${plain(e.id, 60).replace(/[^\w-]/g, '') || out.length}`, n: day, kind: e.kind, markets: (Array.isArray(e.markets) ? e.markets : []).filter((m) => markets.includes(m)), title, source: plain(e.source, 60), url });
+    out.push({ id: `event.${plain(e.id, 60).replace(/[^\w-]/g, '') || out.length}`, n: day, kind: e.kind, markets: (Array.isArray(e.markets) ? e.markets : []).filter((m) => markets.includes(m)), title, source: plain(e.source, 60), url: safeUrl(e.url) });
   }
   return out.sort((a, b) => a.n - b.n);
 }
@@ -49,13 +52,14 @@ export function cleanEvents(list, markets) {
 /** Check a proposal from anyone: a person, the built-in researcher, an AI or a file. Returns a clean copy or throws. */
 export function checkProposal(raw, { markets, known }) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Refused('That is not a proposal');
-  for (const key of Object.keys(raw)) if (!['title', 'claim', 'for', 'against', 'notes', 'rules'].includes(key)) throw new Refused(`A proposal cannot contain "${plain(key, 40)}"`);
+  for (const key of Object.keys(raw)) if (!['title', 'claim', 'for', 'against', 'notes', 'web', 'rules'].includes(key)) throw new Refused(`A proposal cannot contain "${plain(key, 40)}"`);
   const title = plain(raw.title, 80), claim = plain(raw.claim, 320);
   if (title.length < 3 || claim.length < 10) throw new Refused('A proposal needs a title and a claim');
   const cites = (list) => [...new Set((Array.isArray(list) ? list : []).filter((c) => typeof c === 'string'))].slice(0, 5);
   const pro = cites(raw.for), con = cites(raw.against), real = (id) => known.has(id);
   return {
     title, claim, for: pro.filter(real), against: con.filter(real), dropped: [...pro, ...con].filter((c) => !real(c)).length,
+    web: (Array.isArray(raw.web) ? raw.web : []).map((w) => ({ title: plain(w?.title, 120), url: safeUrl(w?.url) })).filter((w) => w.title && w.url).slice(0, 5),
     notes: (Array.isArray(raw.notes) ? raw.notes : []).map((n) => plain(n, 240)).filter(Boolean).slice(0, 4), rules: check(raw.rules, markets),
   };
 }

@@ -1,33 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { makeTape, dayNumber } from '../core/engine.js';
-import { cleanEvents } from '../core/research.js';
-import { createDesk } from '../core/desk.js';
+import { makeTape } from '../core/engine.js';
 import { versionId, Refused } from '../core/rules.js';
 import { fingerprint } from '../core/hash.js';
 import { verify } from '../core/ledger.js';
-
-const read = (p) => JSON.parse(readFileSync(new URL(p, import.meta.url)));
-const raw = read('../data/prices.json');
-export const makeDesk = (extra = {}) => {
-  const tape = makeTape(raw), at = (s) => dayNumber(s) - tape.start;
-  return createDesk({ tape, events: cleanEvents(read('../data/events.json'), tape.ids), today: at('2025-01-01'), window: { from: at('2018-01-01'), split: at('2023-01-01') }, ...extra });
-};
-const RULES = { legs: [{ market: 'BTC', side: 'long', share: 1 }], signal: { on: 'each', kind: 'breakout', a: 20, b: 10 } };
-const idea = (rules = RULES) => ({ title: 'Test idea', claim: 'A claim that is long enough', rules });
-const st = (d, id) => d.view().strategies.find((s) => s.id === id);
-const ticket = (d, id) => d.view().tickets.find((t) => t.id === id);
-const failed = (d, id) => st(d, id).exams[st(d, id).current].checks.filter((c) => !c.pass).map((c) => c.id);
-const sign = (d, id, knows) => d.person.sign(id, ticket(d, id).digest, knows);
-export function goLive(d, terms = { money: 3000 }, rules = RULES) {
-  const id = d.agent.propose(idea(rules));
-  d.person.test(id);
-  sign(d, d.person.ask('practice', id));
-  d.clock.next(20);
-  sign(d, d.person.ask('live', id, undefined, terms), failed(d, id));
-  return id;
-}
+import { makeDesk, goLive, RULES, idea, st, ticket, failed, sign } from './helpers.js';
 
 test('an idea does nothing at all until a person signs it', () => {
   const d = makeDesk(), id = d.agent.propose(idea());
@@ -44,8 +21,8 @@ test('the agent and the clock have no way to sign, and cannot reach one', () => 
   const d = makeDesk(), id = d.agent.propose(idea());
   d.agent.test(id);
   const t = d.agent.suggest('practice', id, st(d, id).current, 'x');
-  assert.deepEqual(Object.keys(d.agent).sort(), ['amend', 'events', 'facts', 'lessons', 'propose', 'suggest', 'test']);
-  assert.deepEqual(Object.keys(d.clock).sort(), ['feed', 'mark', 'next']);
+  assert.deepEqual(Object.keys(d.agent).sort(), ['amend', 'doubt', 'events', 'facts', 'lessons', 'propose', 'suggest', 'test']);
+  assert.deepEqual(Object.keys(d.clock).sort(), ['feed', 'mark', 'missed', 'next']);
   for (const side of [d.agent, d.clock]) assert.throws(() => { side.sign = () => {}; }, TypeError);
   assert.throws(() => d.agent.suggest('sign', id, t), Refused);
   assert.throws(() => d.agent.suggest('swap', id, st(d, id).current), Refused);
@@ -223,4 +200,14 @@ test('past days on the tape cannot be rewritten to change what a signature sees'
   const d = makeDesk();
   const other = makeTape({ from: '2019-01-01', markets: { BTC: [1, 2, 3] } });
   assert.throws(() => d.clock.feed(other), /must continue the old one/);
+});
+
+test('days the app was off are counted but never traded, and the next close puts things right', () => {
+  const a = makeDesk(), id = goLive(a, { money: 3000, dayLoss: 25, fall: 50, days: 365 });
+  const n = () => a.save().lines.filter((l) => l.type === 'order' || l.type === 'trade').length, before = n(), day = a.view().today, practice = st(a, id).versions[0].practised;
+  a.clock.missed(60);
+  const lines = a.save().lines.slice(-20).filter((l) => (l.type === 'order' || l.type === 'trade') && l.day > day);
+  assert.ok(lines.every((l) => l.day === day + 60), 'only the last day may trade');
+  assert.equal(a.view().today, day + 60); assert.equal(st(a, id).run.days, 60); assert.equal(st(a, id).versions[0].practised, practice);
+  assert.ok(n() >= before);
 });

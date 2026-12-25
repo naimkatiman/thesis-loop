@@ -50,7 +50,7 @@ export function improve(spec, tape, window, { since = null, today, margin = 0.12
 export function randomIdea(roll, markets) {
   const pick = (list) => list[Math.floor(roll() * list.length)];
   const kind = pick(Object.keys(KINDS)), K = KINDS[kind], shuffled = [...markets].sort(() => roll() - 0.5);
-  const pair = roll() < 0.15, n = pair ? 2 : 1 + Math.floor(roll() * 3);
+  const pair = roll() < 0.15 && markets.length > 1, n = pair ? 2 : Math.min(markets.length, 1 + Math.floor(roll() * 3));
   const legs = shuffled.slice(0, n).map((market, i) => ({ market, side: pair && i === 1 ? 'short' : !pair && roll() < 0.12 ? 'short' : 'long', share: Math.floor(100 / n) / 100 }));
   const short = legs.some((l) => l.side === 'short');
   return check({

@@ -9,7 +9,7 @@
 
 import { fingerprint } from './hash.js';
 import { check, versionId, nameOf, describe, difference, plain, Refused } from './rules.js';
-import { signals, step, newBook, equity, deployed, closeAll, holding, waiting, COSTS } from './engine.js';
+import { signals, step, idle, newBook, equity, deployed, closeAll, holding, waiting, COSTS } from './engine.js';
 import { exam, flood, trial } from './exam.js';
 import { improve, hunt, shares } from './evolve.js';
 import { createLedger, verify } from './ledger.js';
@@ -36,6 +36,7 @@ export function createDesk({ tape, events = [], mode = 'replay', today, window, 
   const win = () => ({ from: window.from, split: window.split, to: S.today });
   const day = () => tape.start + S.today;
   const log = (type, by, data) => ledger.add(type, by, day(), data);
+  if (saved && saved.at < lines.length) log('resumed', 'clock', { note: 'The last save did not finish, so the desk went back to the one before', from: saved.at });
   if (!ledger.lines.length) log('opened', 'clock', { mode, money, limits: S.limits, source: tape.label });
 
   // ---- approvals: always read from the record, never from saved state ----
@@ -87,7 +88,7 @@ export function createDesk({ tape, events = [], mode = 'replay', today, window, 
     if (same) no(`These exact rules are already on the desk as "${same.title}"`);
     if (S.strategies.filter((s) => s.status !== 'retired').length >= POLICY.maxIdeas) no('The desk is full. Retire an idea first');
     const st = {
-      id: `s${S.next++}`, title: p.title, claim: p.claim, for: cite(p.for), against: cite(p.against), notes: p.notes, dropped: p.dropped, source, day: day(),
+      id: `s${S.next++}`, title: p.title, claim: p.claim, for: cite(p.for), against: cite(p.against), notes: p.notes, web: p.web, dropped: p.dropped, source, day: day(),
       versions: [{ id, n: 1, spec: p.rules, why: 'First version', by, day: day(), parent: null }], current: id, status: 'paused', exams: {}, floods: {}, practised: {}, run: null, challenger: null, past: [], lessons: [], looks: [], refusals: 0, final: null, lastReview: S.today,
     };
     S.strategies.push(st);
@@ -271,11 +272,12 @@ export function createDesk({ tape, events = [], mode = 'replay', today, window, 
     return Boolean(why);
   }
 
-  function tradeDay(st, slot) {
+  function tradeDay(st, slot, { off = false, resumed = false }) {
     const r = st[slot], bad = objection(st, r);
     if (bad) return halt(st, slot, bad);
+    if (off) { idle(r.book, tape, S.today); r.days++; return; } // these days do not count as practice
     const v = version(st, r.version), before = r.book.curve.at(-1) ?? r.terms.money;
-    const out = step(r.book, v.spec, signalsOf(v.spec), tape, S.today, { wall: wallFor(st, r), weight: r.weight, join: true });
+    const out = step(r.book, v.spec, signalsOf(v.spec), tape, S.today, { wall: wallFor(st, r), weight: r.weight, join: true, resumed });
     r.days++;
     if (r.mode === 'practice') st.practised[r.version] = practised(st, r.version) + 1;
     for (const o of out.orders) if (o.act !== 'close') log('order', 'clock', { strategy: st.id, version: r.version, mode: r.mode, market: o.market, act: o.act, amount: +o.amount.toFixed(2), why: o.why });
@@ -348,12 +350,13 @@ export function createDesk({ tape, events = [], mode = 'replay', today, window, 
     return h.kept.length;
   }
 
-  function nextDay() {
+  function nextDay(how = {}) {
     if (S.today >= tape.length - 1) return false;
     S.today++;
     for (const st of S.strategies) {
-      for (const slot of ['run', 'challenger']) if (st[slot]) tradeDay(st, slot);
+      for (const slot of ['run', 'challenger']) if (st[slot]) tradeDay(st, slot, how);
       for (const l of st.lessons) if (!l.after && l.day + 14 === day()) { const p = tape.series[l.market][S.today]; if (p > 0) l.after = hindsight(l, p); }
+      if (how.off) continue;
       if (st.run) watch(st);
       const r = st.run, e = r && st.exams[r.version];
       if (r?.mode === 'practice' && r.days === POLICY.practiceDays && e?.ok && e.verdict !== 'sinks') ask('live', st.id, r.version, { by: 'agent', why: `It has practised for ${r.days} days and made ${((worthOf(r) / r.terms.money - 1) * 100).toFixed(1)}%.` });
@@ -365,11 +368,11 @@ export function createDesk({ tape, events = [], mode = 'replay', today, window, 
         else { endRun(st, 'challenger', 'It did not beat the live version', 'swap'); note(`${st.title}: the new version did worse than the live one, so it was dropped.`, st.id); }
       }
     }
-    rebalance();
-    if (S.hunt.on) search(20);
+    if (!how.off) rebalance();
+    if (S.hunt.on && !how.off) search(20);
     const v = total();
     S.peak = Math.max(S.peak, v);
-    if (live().length && (1 - v / S.peak) * 100 >= S.limits.deskFall) { live().forEach((s) => halt(s, 'run', `The whole desk is ${((1 - v / S.peak) * 100).toFixed(1)}% under its best. Your limit is ${S.limits.deskFall}%`)); S.peak = total(); }
+    if (!how.off && live().length && (1 - v / S.peak) * 100 >= S.limits.deskFall) { live().forEach((s) => halt(s, 'run', `The whole desk is ${((1 - v / S.peak) * 100).toFixed(1)}% under its best. Your limit is ${S.limits.deskFall}%`)); S.peak = total(); }
     S.curve.push({ i: S.today, v: total() });
     if (S.curve.length > 1500) S.curve.shift();
     return true;
@@ -382,6 +385,7 @@ export function createDesk({ tape, events = [], mode = 'replay', today, window, 
     lessons: () => copy(lessonsOf().slice(-20)),
     propose: (raw, source = {}) => addIdea(raw, { by: ['house', 'ai', 'recorded', 'search'].includes(source.by) ? source.by : 'ai', model: plain(source.model, 60) }, 'agent'),
     amend: (strategy, rules, why) => { const st = find(strategy), id = addVersion(st, rules, why, 'agent'); takeExam(st, id, 'agent'); return id; },
+    doubt: (strategy, lines, source = {}) => { const st = find(strategy); st.doubts = { day: day(), model: plain(source.model, 60), lines: (Array.isArray(lines) ? lines : []).map((l) => plain(l, 280)).filter(Boolean).slice(0, 5) }; log('doubted', 'agent', { strategy: st.id, lines: st.doubts.lines.length }); return st.doubts.lines.length; },
     suggest: (kind, strategy, vid, why) => (['practice', 'trial', 'live'].includes(kind) ? ask(kind, strategy, vid, { by: 'agent', why }) : no('An agent can only suggest practice, a trial or going live')),
     /** An agent hears only how an idea did on the search prices. The held-back result goes to the person, so agents cannot tune to it. */
     test: (strategy, vid) => { const st = find(strategy), e = takeExam(st, version(st, vid).id, 'agent'); return copy(e.ok ? { ok: true, search: e.search, checks: e.checks.filter((c) => !['unseen', 'random', 'luck', 'trades'].includes(c.id)) } : e); },
@@ -430,6 +434,8 @@ export function createDesk({ tape, events = [], mode = 'replay', today, window, 
   });
   const clock = freeze({
     next: (days = 1) => { let n = 0; while (n < days && nextDay()) n++; return n; },
+    /** Days that passed while the app was off. Only the last one can trade, because the others are gone. */
+    missed: (days) => { let n = 0; while (n < days && nextDay({ off: n < days - 1, resumed: n === days - 1 })) n++; if (n > 1) { log('away', 'clock', { days: n - 1 }); note(`The app was off for ${n - 1} day${n === 2 ? '' : 's'}. Nothing was traded then.`); } return n; },
     /** Live prices between closes: they can only trip a loss limit, never open anything. */
     mark: (prices) => {
       const series = Object.fromEntries(tape.ids.map((m) => [m, { [S.today]: prices[m] > 0 ? prices[m] : tape.series[m][S.today] }])), marks = { start: tape.start, series };
@@ -461,7 +467,7 @@ export function createDesk({ tape, events = [], mode = 'replay', today, window, 
       split: tape.start + window.split, from: tape.start + window.from, money: { worth, free: S.pool, start: S.start, curve: S.curve.map((p) => p.v), live: live().length }, limits: S.limits, policy: POLICY, marks: S.marks ?? null,
       prices: Object.fromEntries(tape.ids.map((m) => [m, { now: tape.series[m][S.today] || null, year: Array.from(tape.series[m].slice(Math.max(0, S.today - 180), S.today + 1), (v) => (v > 0 ? +v.toPrecision(5) : null)) }])),
       strategies: S.strategies.map((st) => ({
-        id: st.id, title: st.title, claim: st.claim, for: st.for, against: st.against, notes: st.notes, dropped: st.dropped, source: st.source, day: st.day, status: st.status, current: st.current, halted: st.status === 'halted' ? st.halted : null,
+        id: st.id, title: st.title, claim: st.claim, for: st.for, against: st.against, notes: st.notes, web: st.web, doubts: st.doubts ?? null, dropped: st.dropped, source: st.source, day: st.day, status: st.status, current: st.current, halted: st.status === 'halted' ? st.halted : null,
         versions: st.versions.map((v) => ({ ...v, name: nameOf(v.spec), lines: describe(v.spec), diff: v.parent ? difference(version(st, v.parent).spec, v.spec) : [], practised: practised(st, v.id) })),
         exams: st.exams, floods: st.floods, run: viewRun(st, st.run), challenger: viewRun(st, st.challenger), past: st.past.map(({ trades, ...p }) => ({ ...p, trades: trades.length })), lessons: st.lessons.slice(-60), final: st.final, refusals: st.refusals,
       })),
