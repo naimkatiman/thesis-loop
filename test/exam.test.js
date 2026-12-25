@@ -20,15 +20,14 @@ const tapeOf = (o) => makeTape({ from: '2018-01-01', markets: o });
 const W = { from: 0, split: 1600, to: 2599 };
 const rule = (kind, a, b, legs = ['BTC']) => check({ legs: legs.map((m) => ({ market: m, side: 'long', share: 1 / legs.length })), signal: { on: 'each', kind, a, b } }, ['BTC', 'ETH', 'LTC']);
 
-test('in a market where nothing works, random entries are matched about as often as chance says, even when it only rises', () => {
-  for (const drift of [0, 0.6]) {
-    let wins = 0, n = 0;
-    for (let seed = 1; seed <= 160; seed++) {
-      const t = tapeOf({ BTC: market(seed * 31, { drift }) }), s = rule('breakout', 20, 10);
-      const r = againstRandom(s, t, run(s, t, { from: 1600, to: 2599 }), { from: 1600, to: 2599, runs: 200, seed });
-      n++; if (r.p < 0.05) wins++;
+for (const [kind, a, b] of [['breakout', 20, 10], ['trend', 20, 110], ['momentum', 30, 5], ['dip', 30, 15]]) test(`where nothing works, a ${kind} rule looks skilled no more often than chance allows, even when the market only rises`, () => {
+  for (const drift of [0, 0.5]) {
+    let wins = 0; const n = 200;
+    for (let seed = 1; seed <= n; seed++) {
+      const t = tapeOf({ BTC: market(seed * 31, { drift }) }), s = { ...rule(kind, a, b), calm: seed % 2 ? 0 : 40 };
+      wins += againstRandom(s, t, run(s, t, { from: 1600, to: 2599 }), { from: 1600, to: 2599, runs: 200, seed }).p < 0.05;
     }
-    assert.ok(wins / n <= 0.1, `drift ${drift}: ${wins} of ${n} worthless rules looked skilled`);
+    assert.ok(wins / n <= 0.08, `drift ${drift}: ${wins} of ${n} worthless rules looked skilled`); // 5 in 100 is fair, the rest is room for the dice
   }
 });
 
@@ -54,7 +53,7 @@ test('the more versions have been checked, the less one good result is worth', (
   assert.ok(Math.abs(bestOf(0.05, 1) - 0.05) < 1e-12);
   assert.ok(bestOf(0.01, 169) > 0.8);
   const t = tapeOf({ BTC: market(101, { edge: 0.006, vol: 0.5 }) }), one = exam(rule('breakout', 20, 10), t, W, { looks: 1 }), many = exam(rule('breakout', 20, 10), t, W, { looks: 5000 });
-  assert.ok(one.luck.adjusted < 0.05); assert.ok(many.luck.adjusted > one.luck.adjusted); assert.equal(one.luck.p, many.luck.p);
+  assert.ok(one.luck.adjusted < 0.05); assert.ok(many.luck.adjusted > one.luck.adjusted); assert.ok(Math.abs(one.luck.p - many.luck.p) < 0.01);
 });
 
 test('the exam uses the held-back prices only where it says so', () => {

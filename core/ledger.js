@@ -16,13 +16,17 @@ export function createLedger(lines = [], onLine = () => {}) {
     get last() { return all.at(-1)?.hash ?? GENESIS; },
     add(type, by, day, data = {}) {
       const body = { n: all.length + 1, type, by, day, data: JSON.parse(JSON.stringify(data)), prev: all.at(-1)?.hash ?? GENESIS };
-      const line = Object.freeze({ ...body, hash: fingerprint(body) });
+      const line = deep({ ...body, hash: fingerprint(body) });
       all.push(line);
       onLine(line);
       return line;
     },
   };
 }
+
+const deep = (v) => { if (v && typeof v === 'object') { Object.values(v).forEach(deep); Object.freeze(v); } return v; };
+/** Does one line still carry its own fingerprint? */
+export function intact(line) { try { const { hash, ...body } = line; return fingerprint(body) === hash; } catch { return false; } }
 
 /** Null when the record holds together, otherwise what is wrong with it. */
 export function verify(lines) {

@@ -85,6 +85,7 @@ export function check(spec, markets) {
 
   const r = spec.review ?? {};
   only(r, ['every', 'move', 'events'], 'The review plan');
+  if (r.events !== undefined && !Array.isArray(r.events)) refuse('The review events must be a list');
   const events = [...new Set(r.events ?? [])];
   if (!Array.isArray(r.events ?? []) || events.some((e) => !EVENT_KINDS.includes(e))) refuse('The review plan names an unknown kind of event');
   const review = { every: number(r.every ?? 30, 7, 180, 'The review interval', true), move: orZero(r.move, 3, 50, 'The price move that starts a review'), events: events.sort() };

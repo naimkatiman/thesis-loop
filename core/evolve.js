@@ -27,23 +27,23 @@ export function changes(spec, markets) {
 }
 
 /**
- * Look for one change that helps. It must beat the present version on the search prices by a clear margin and must not
- * have done worse since the present version started. The held-back prices are not used here.
+ * Look for one change that helps: it must beat the present version on the search prices by a clear margin without falling further.
+ * The later prices choose nothing here. How the winner would have done since the start is worked out afterwards, for the person to read.
  */
 export function improve(spec, tape, window, { since = null, today, margin = 0.12 } = {}) {
   const base = trial(spec, tape, window);
   if (!base) return { tried: 0, best: null };
   const recent = (s) => (since !== null && today - since >= 20 ? run(s, tape, { from: since, to: today }).gain : 0);
-  const now = recent(spec), found = [];
+  const found = [];
   const all = changes(spec, tape.ids);
   for (const c of all) {
     const t = trial(c.spec, tape, window);
     if (!t || t.trades.length < 12) continue;
-    const g = recent(c.spec);
-    if (t.sharpe - base.sharpe >= margin && t.fall <= base.fall * 1.1 && g >= now) found.push({ ...c, before: +base.sharpe.toFixed(2), after: +t.sharpe.toFixed(2), fallBefore: +base.fall.toFixed(1), fallAfter: +t.fall.toFixed(1), recentBefore: +now.toFixed(1), recentAfter: +g.toFixed(1) });
+    if (t.sharpe - base.sharpe >= margin && t.fall <= base.fall * 1.1) found.push({ ...c, before: +base.sharpe.toFixed(2), after: +t.sharpe.toFixed(2), fallBefore: +base.fall.toFixed(1), fallAfter: +t.fall.toFixed(1) });
   }
   found.sort((x, y) => y.after - x.after);
-  return { tried: all.length, best: found[0] ?? null };
+  const best = found[0] ? { ...found[0], recentBefore: +recent(spec).toFixed(1), recentAfter: +recent(found[0].spec).toFixed(1) } : null;
+  return { tried: all.length, best };
 }
 
 /** One random idea from the same grammar the agents use. */

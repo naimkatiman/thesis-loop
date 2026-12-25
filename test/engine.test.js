@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { sha256, canonical } from '../core/hash.js';
 import { check, versionId } from '../core/rules.js';
-import { makeTape, signals, run, step, newBook, waiting, holding, closeAll, equity, COSTS } from '../core/engine.js';
+import { makeTape, signals, run, step, newBook, waiting, holding, closeAll, equity, COSTS, idle } from '../core/engine.js';
 
 export const tape = makeTape(JSON.parse(readFileSync(new URL('../data/prices.json', import.meta.url))));
 const rule = (kind, a, b, extra = {}, legs = [{ market: 'BTC', side: 'long', share: 1 }]) => check({ legs, signal: { on: 'each', kind, a, b }, ...extra }, tape.ids);
@@ -36,11 +36,11 @@ test('no rule can see the future: cutting the tape short changes nothing before 
   }
 });
 
-test('money adds up: the final cash is the start plus every closed trade, minus borrowing', () => {
+test('money adds up: the final cash is the start plus every closed trade, borrowing included', () => {
   for (const spec of all) {
     const r = run(spec, tape, { from: 700, to: 3000 });
     const sum = r.trades.reduce((s, t) => s + t.gain, 0);
-    assert.ok(Math.abs(10_000 + sum - r.borrow - r.curve.at(-1)) < 1e-6);
+    assert.ok(Math.abs(10_000 + sum - r.curve.at(-1)) < 1e-6);
     assert.ok(r.trades.length > 3, `${spec.signal.kind} traded ${r.trades.length} times`);
   }
 });
@@ -53,7 +53,7 @@ test('a short earns when the price falls, pays to borrow, and is checked by hand
   step(book, spec, sig, t, 2);
   const [trade] = closeAll(book, t, 2, 'done', 'end');
   const put = 1000 / 1.0026, qty = put / (100 * 0.9995), exit = 80 * 1.0005;
-  const want = put + qty * (100 * 0.9995 - exit) - qty * exit * 0.0026 - 1000;
+  const want = put + qty * (100 * 0.9995 - exit) - qty * exit * 0.0026 - qty * 80 * COSTS.borrow - 1000;
   assert.ok(Math.abs(trade.gain - want) < 1e-9);
   assert.ok(Math.abs(book.borrow - qty * 80 * COSTS.borrow) < 1e-9);
   assert.ok(trade.gain > 180 && trade.gain < 200);
@@ -93,4 +93,27 @@ test('holding a market is just the price, less the cost of buying', () => {
   const want = (tape.series.BTC[1100] / tape.series.BTC[1000] / 1.0026 / 1.0005 - 1) * 100;
   assert.ok(Math.abs(h.gain - want) < 1e-9);
   assert.ok(equity(newBook(5), tape, 0) === 5);
+});
+
+test('a short can lose what was put into it and never more, on a trading day, a day off and in a test', () => {
+  const t = makeTape({ from: '2020-01-01', markets: { BTC: [100, 100, 350, 90, 90] } }), spec = check({ legs: [{ market: 'BTC', side: 'short', share: 1 }], signal: { on: 'each', kind: 'breakout', a: 10, b: 5 }, stop: 50 }, ['BTC']);
+  const sig = [{ enter: [0, 1, 0, 0, 0], leave: [0, 0, 0, 0, 0], hold: [0, 1, 1, 1, 1] }];
+  for (const day of [(b, i) => step(b, spec, sig, t, i), (b, i) => idle(b, t, i)]) {
+    const book = newBook(1000); step(book, spec, sig, t, 1); day(book, 2);
+    assert.deepEqual(Object.keys(book.pos), []); assert.equal(book.cash, 0); assert.equal(book.trades[0].tag, 'gone'); assert.ok(Math.abs(book.trades[0].gain + 1000) < 1e-9);
+    day(book, 3); assert.equal(book.cash, 0);
+  }
+});
+
+test('two legs that enter on one day share one allowance', () => {
+  const t = makeTape({ from: '2020-01-01', markets: { BTC: [100, 100, 100], ETH: [10, 10, 10] } }), spec = check({ legs: [{ market: 'BTC', side: 'long', share: 0.5 }, { market: 'ETH', side: 'long', share: 0.5 }], signal: { on: 'each', kind: 'breakout', a: 10, b: 5 } }, ['BTC', 'ETH']);
+  const on = { enter: [0, 1, 0], leave: [0, 0, 0], hold: [0, 1, 1] }, book = newBook(5000);
+  step(book, spec, [on, on], t, 1, { wall: (leg, amount, granted) => 2000 - granted });
+  assert.ok(Math.abs(5000 - book.cash - 2000) < 1e-6);
+});
+
+test('after days off a rule may join a move, but not one it was already stopped out of', () => {
+  const t = makeTape({ from: '2020-01-01', markets: { BTC: [100, 100, 80, 80, 80, 80] } }), spec = check({ legs: [{ market: 'BTC', side: 'long', share: 1 }], signal: { on: 'each', kind: 'breakout', a: 10, b: 5 }, stop: 10 }, ['BTC']);
+  const same = [{ enter: [0, 1, 0, 0, 0, 0], leave: [0, 0, 0, 0, 0, 0], hold: [0, 1, 1, 1, 1, 1] }], next = [{ ...same[0], hold: [0, 1, 1, 0, 1, 1] }];
+  for (const [sig, want] of [[same, 0], [next, 1]]) { const b = newBook(1000); step(b, spec, sig, t, 1); step(b, spec, sig, t, 2); assert.equal(b.trades[0].tag, 'stop'); idle(b, t, 3); step(b, spec, sig, t, 4, { join: true, resumed: true }); assert.equal(Object.keys(b.pos).length, want); }
 });

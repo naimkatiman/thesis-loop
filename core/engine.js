@@ -103,7 +103,8 @@ export function signals(spec, tape) {
 
 export const newBook = (capital) => ({ capital, cash: capital, pos: {}, trades: [], fees: 0, borrow: 0, curve: [], peak: capital, joined: false, nextId: 1 });
 
-const worth = (p, price) => (p.side === 'long' ? p.qty * price : p.put + p.qty * (p.entry - price));
+// A short is backed only by the money put into it. When that is gone the position is closed, so it can never cost more.
+const worth = (p, price) => (p.side === 'long' ? p.qty * price : Math.max(0, p.put - p.owed + p.qty * (p.entry - price)));
 /** Cash plus what every open position would fetch at today's prices. */
 export function equity(book, tape, i) {
   let total = book.cash;
@@ -116,28 +117,34 @@ export function deployed(book, tape, i) {
   return total;
 }
 
-function open(book, leg, amount, price, day, why, costs) {
+function open(book, leg, amount, price, day, why, costs, total) {
   const long = leg.side === 'long', fill = price * (long ? 1 + costs.slip : 1 - costs.slip);
   const put = amount / (1 + costs.fee), fee = put * costs.fee, qty = put / fill;
   book.cash -= amount;
   book.fees += fee;
-  book.pos[leg.market] = { market: leg.market, side: leg.side, qty, entry: fill, put, fee, day, best: price, worst: price, why };
+  book.pos[leg.market] = { market: leg.market, side: leg.side, qty, entry: fill, put, fee, owed: 0, day, best: price, worst: price, why, part: amount / total };
 }
 function close(book, market, price, day, why, tag, costs) {
   const p = book.pos[market], long = p.side === 'long', fill = price * (long ? 1 - costs.slip : 1 + costs.slip);
-  const gross = long ? p.qty * fill : p.put + p.qty * (p.entry - fill), fee = p.qty * fill * costs.fee;
+  const gross = long ? p.qty * fill : Math.max(0, p.put - p.owed + p.qty * (p.entry - fill)), fee = Math.min(gross, p.qty * fill * costs.fee);
   book.cash += gross - fee;
   book.fees += fee;
   delete book.pos[market];
   const sign = long ? 1 : -1;
   const trade = {
     id: book.nextId++, market, side: p.side, opened: p.day, closed: day, entry: p.entry, exit: fill, put: p.put + p.fee,
-    gain: gross - fee - p.put - p.fee, pct: ((gross - fee) / (p.put + p.fee) - 1) * 100, fees: p.fee + fee,
+    gain: gross - fee - p.put - p.fee, pct: ((gross - fee) / (p.put + p.fee) - 1) * 100, fees: p.fee + fee, borrow: p.owed, part: p.part,
     best: sign * (p.best / p.entry - 1) * 100, worst: sign * (p.worst / p.entry - 1) * 100, whyIn: p.why, whyOut: why, tag,
   };
   book.trades.push(trade);
   return trade;
 }
+
+const GONE = 'The short lost all the money put into it';
+/** A day of borrowing, charged to the short that caused it. */
+function lend(book, p, price, costs) { if (p.side !== 'short') return; const c = Math.min(worth(p, price), p.qty * price * costs.borrow); p.owed += c; book.borrow += c; }
+/** Is this still the move the book already left? Then it may not simply join it again. */
+function sameMove(hold, left, i) { if (left === undefined) return false; for (let k = left; k <= i; k++) if (!hold[k]) return false; return true; }
 
 /** Sell everything now. Used by the stop button, the limits and when a version is replaced. */
 export function closeAll(book, tape, i, why, tag, costs = COSTS) {
@@ -152,9 +159,7 @@ export function step(book, spec, sig, tape, i, { costs = COSTS, wall = null, wei
   if (resumed) book.joined = false;
   const day = tape.start + i, closed = [], orders = [], pair = spec.signal.on === 'pair';
   const ready = (m) => tape.series[m][i] > 0;
-  for (const p of Object.values(book.pos)) {
-    if (p.side === 'short' && ready(p.market)) { const c = p.qty * tape.series[p.market][i] * costs.borrow; book.cash -= c; book.borrow += c; }
-  }
+  for (const p of Object.values(book.pos)) if (ready(p.market)) lend(book, p, tape.series[p.market][i], costs);
   const justClosed = new Set();
   const leaving = [];
   spec.legs.forEach((leg, k) => {
@@ -164,7 +169,8 @@ export function step(book, spec, sig, tape, i, { costs = COSTS, wall = null, wei
     p.best = long ? Math.max(p.best, price) : Math.min(p.best, price);
     p.worst = long ? Math.min(p.worst, price) : Math.max(p.worst, price);
     const against = dir * (price / p.entry - 1) * 100, back = dir * (price / p.best - 1) * 100;
-    if (spec.stop && against <= -spec.stop) leaving.push([leg.market, `Stop: ${Math.abs(against).toFixed(1)}% against the entry`, 'stop']);
+    if (!long && worth(p, price) <= 0) leaving.push([leg.market, GONE, 'gone']);
+    else if (spec.stop && against <= -spec.stop) leaving.push([leg.market, `Stop: ${Math.abs(against).toFixed(1)}% against the entry`, 'stop']);
     else if (sig[k].leave[i]) leaving.push([leg.market, 'The exit rule', 'rule']);
     else if (resumed && !sig[k].hold[i] && day - p.day > 1) leaving.push([leg.market, 'The move ended while the app was off', 'rule']);
     else if (spec.trail && back <= -spec.trail) leaving.push([leg.market, `Trailing stop: ${Math.abs(back).toFixed(1)}% back from its best`, 'trail']);
@@ -177,12 +183,13 @@ export function step(book, spec, sig, tape, i, { costs = COSTS, wall = null, wei
     closed.push(close(book, m, tape.series[m][i], day, why, tag, costs));
     orders.push({ day, market: m, act: 'close', why });
     justClosed.add(m);
+    (book.left ??= {})[m] = i;
   }
 
   const total = equity(book, tape, i), wanted = [];
   spec.legs.forEach((leg, k) => {
     if (book.pos[leg.market] || justClosed.has(leg.market) || !ready(leg.market)) return;
-    const fresh = sig[k].enter[i], late = join && !book.joined && sig[k].hold[i];
+    const fresh = sig[k].enter[i], late = join && !book.joined && sig[k].hold[i] && !sameMove(sig[k].hold, book.left?.[leg.market], i);
     if (!fresh && !late) return;
     let scale = weight;
     if (spec.calm) { const v = swing(tape.series[leg.market], i); scale *= v > 0 ? Math.min(1, spec.calm / 100 / v) : 0; }
@@ -190,12 +197,13 @@ export function step(book, spec, sig, tape, i, { costs = COSTS, wall = null, wei
   });
   book.joined = true;
   if (!pair || wanted.length === spec.legs.length) {
-    const sized = wanted.map(([leg, amount, why]) => [leg, wall ? Math.min(amount, wall(leg, amount)) : amount, why]);
+    let granted = 0; // two legs on one day share the same room
+    const sized = wanted.map(([leg, amount, why]) => { const got = wall ? Math.min(amount, wall(leg, amount, granted)) : amount; granted += got; return [leg, got, why]; });
     const keep = pair ? Math.min(...sized.map(([, got], k) => (wanted[k][1] > 0 ? got / wanted[k][1] : 0))) : 1; // a pair shrinks together
     sized.forEach(([leg, got, why], k) => {
       const amount = Math.min(pair ? wanted[k][1] * keep : got, book.cash);
       if (!(amount >= 1)) return;
-      open(book, leg, amount, tape.series[leg.market][i], day, why, costs);
+      open(book, leg, amount, tape.series[leg.market][i], day, why, costs, total);
       orders.push({ day, market: leg.market, act: leg.side === 'long' ? 'buy' : 'short', amount, why });
     });
   }
@@ -207,16 +215,19 @@ export function step(book, spec, sig, tape, i, { costs = COSTS, wall = null, wei
 
 /** A day that passed while the app was off: the money is counted, but nothing could have been traded. */
 export function idle(book, tape, i, costs = COSTS) {
+  const closed = [];
   for (const p of Object.values(book.pos)) {
     const price = tape.series[p.market][i], long = p.side === 'long';
     if (!(price > 0)) continue;
-    if (!long) { const c = p.qty * price * costs.borrow; book.cash -= c; book.borrow += c; }
+    lend(book, p, price, costs);
+    if (!long && worth(p, price) <= 0) { closed.push(close(book, p.market, price, tape.start + i, GONE, 'gone', costs)); continue; } // nobody has to be there for this
     p.best = long ? Math.max(p.best, price) : Math.min(p.best, price);
     p.worst = long ? Math.min(p.worst, price) : Math.max(p.worst, price);
   }
   const now = equity(book, tape, i);
   book.peak = Math.max(book.peak, now);
   book.curve.push(now);
+  return closed;
 }
 
 /** Replay a stretch of the tape. `to` is included. */

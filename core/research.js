@@ -65,7 +65,7 @@ export function checkProposal(raw, { markets, known }) {
 }
 
 const wrongIf = [{ kind: 'fall', at: 20 }, { kind: 'losses', at: 5 }];
-const plan = (events = ['rates']) => ({ every: 30, move: 15, events });
+const plan = (events = ['rates', 'rules', 'news']) => ({ every: 30, move: 15, events });
 
 /** The built-in researcher: no AI, no key. It reads the facts and writes a handful of different ideas. */
 export function houseIdeas(all, { markets, lessons = {}, seen = new Set() }) {
@@ -98,7 +98,7 @@ export function houseIdeas(all, { markets, lessons = {}, seen = new Set() }) {
   if (beaten) {
     add(`A bounce in ${beaten}`, `${beaten} is far below its high. Sharp falls are often followed by a partial recovery, so this buys deep dips and leaves when the price is back at its average.`,
       [`${beaten}.high`, `${beaten}.30d`], [`${beaten}.avg200`, `${beaten}.90d`],
-      { legs: [{ market: beaten, side: 'long', share: 1 }], signal: { on: 'each', kind: 'dip', a: 30, b: 15 }, stop: 20, maxDays: 45, review: plan(['rates', 'rules']), wrongIf });
+      { legs: [{ market: beaten, side: 'long', share: 1 }], signal: { on: 'each', kind: 'dip', a: 30, b: 15 }, stop: 20, maxDays: 45, review: plan(), wrongIf });
   }
   const known = ['BTC', 'ETH'].filter((m) => live.includes(m));
   if (known.length === 2) {

@@ -6,7 +6,7 @@ import { TAGS } from '../core/review.js';
 
 export const STAGES = [['research', 'Research'], ['build', 'Build'], ['test', 'Test'], ['live', 'Trade'], ['watch', 'Watch'], ['review', 'Review']];
 const STATUS = { paused: 'Paused', practice: 'Practising', live: 'Live, paper money', halted: 'Stopped', retired: 'Finished' };
-const VERDICT = { stands: 'It stands', shaky: 'It is shaky', sinks: 'It sinks' };
+const VERDICT = { stands: 'It stands', shaky: 'Promising', weak: 'Not good enough', sinks: 'It sinks' };
 export const SOURCES = { house: 'Built-in researcher', ai: 'AI researcher', recorded: 'Recorded AI run', you: 'Your idea', search: 'Found by the search' };
 export const badge = (st) => h(`span.badge.${st.status}`, {}, STATUS[st.status]);
 const verdictOf = (st) => st.exams[st.current]?.verdict;
