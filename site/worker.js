@@ -1,5 +1,5 @@
 // The desk runs here, away from the page, so testing an idea never freezes the screen. It is saved in this browser only.
-import { createHost } from './core/host.js';
+import { createHost } from '../core/host.js';
 
 const open = () => new Promise((ok, fail) => { const r = indexedDB.open('thesis-loop', 1); r.onupgradeneeded = () => r.result.createObjectStore('desk'); r.onsuccess = () => ok(r.result); r.onerror = () => fail(r.error); });
 async function shelf(key) {

@@ -147,7 +147,7 @@ export function createDesk({ tape, events = [], mode = 'replay', today, window, 
     if (kind === 'renew' && !(st.run?.mode === 'live' && st.run.version === vid)) no('Only a live version can be renewed');
     if (kind === 'trial' && (st.run?.mode !== 'live' || st.challenger)) no('A new version can only practise beside a live one');
     if (kind === 'swap' && !(st.challenger?.version === vid && practised(st, vid) >= POLICY.trialDays)) no(`The new version has to practise for ${POLICY.trialDays} days first`);
-    if ((kind === 'practice' || kind === 'trial') && S.strategies.flatMap(runs).length >= POLICY.maxRunning + 2) no('Too many strategies are running');
+    if ((kind === 'practice' || kind === 'trial') && S.strategies.filter((s) => kind === 'trial' || s !== st).flatMap(runs).length >= POLICY.maxRunning + 2) no('Too many strategies are running');
     if (kind === 'live' && live().length >= POLICY.maxRunning) no('Too many strategies are live');
   }
   const practised = (st, vid) => (st.practised[vid] ?? 0);
@@ -162,6 +162,8 @@ export function createDesk({ tape, events = [], mode = 'replay', today, window, 
     log('asked', by, { ticket: t.id, kind, strategy, version: vid, terms: t.terms });
     return t.id;
   }
+  /** What the clock and the agents suggest by themselves. If it is not allowed right now, the day simply goes on. */
+  function offer(...args) { try { return ask(...args); } catch (e) { if (e instanceof Refused) return null; throw e; } }
   const openTicket = (id) => S.tickets.find((t) => t.id === id && t.open) ?? no('That request is no longer open');
   const closeTicket = (t, how) => { t.open = false; t.how = how; t.closed = day(); };
 
@@ -309,7 +311,7 @@ export function createDesk({ tape, events = [], mode = 'replay', today, window, 
     const wrong = why.find((w) => w.kind === 'wrong' && !st.flags.includes(w.key));
     if (wrong) {
       st.flags.push(wrong.key);
-      ask('stop', st.id, st.run.version, { by: 'agent', why: `Your own line was crossed: ${wrong.text}.` });
+      offer('stop', st.id, st.run.version, { by: 'agent', why: `Your own line was crossed: ${wrong.text}.` });
       note(`${st.title}: ${wrong.text}.`, st.id, true);
     }
     const cause = why.find((w) => w.kind !== 'wrong');
@@ -325,7 +327,7 @@ export function createDesk({ tape, events = [], mode = 'replay', today, window, 
       const b = found.best, id = addVersion(st, b.spec, b.why, 'agent');
       takeExam(st, id, 'agent');
       const kind = r.mode === 'live' ? 'trial' : 'practice';
-      if (r.version !== id) line.ticket = ask(kind, st.id, id, { by: 'agent', why: `One change: ${b.why.replace(/^./, (c) => c.toLowerCase())}.`, evidence: { cause: cause.text, tried: found.tried, before: b.before, after: b.after, fallBefore: b.fallBefore, fallAfter: b.fallAfter, recentBefore: b.recentBefore, recentAfter: b.recentAfter, from: r.version } });
+      if (r.version !== id) line.ticket = offer(kind, st.id, id, { by: 'agent', why: `One change: ${b.why.replace(/^./, (c) => c.toLowerCase())}.`, evidence: { cause: cause.text, tried: found.tried, before: b.before, after: b.after, fallBefore: b.fallBefore, fallAfter: b.fallAfter, recentBefore: b.recentBefore, recentAfter: b.recentAfter, from: r.version } });
     }
     S.reviews.push(line);
     if (S.reviews.length > 200) S.reviews.shift();
@@ -340,7 +342,7 @@ export function createDesk({ tape, events = [], mode = 'replay', today, window, 
     if (!plans) return;
     S.tries += plans.length;
     const now = on.map((s) => s.run.weight), base = plans[0], best = plans.slice(1).filter((p) => p.sharpe >= base.sharpe + 0.05 && p.weights.some((w, k) => w !== now[k])).sort((a, b) => b.sharpe - a.sharpe)[0];
-    if (best) ask('shares', null, null, { by: 'agent', terms: Object.fromEntries(on.map((s, k) => [s.id, best.weights[k]])), why: `${best.name}. Weights only shrink positions, so none of your limits move.`, evidence: { plans, names: on.map((s) => s.title) } });
+    if (best) offer('shares', null, null, { by: 'agent', terms: Object.fromEntries(on.map((s, k) => [s.id, best.weights[k]])), why: `${best.name}. Weights only shrink positions, so none of your limits move.`, evidence: { plans, names: on.map((s) => s.title) } });
   }
   function search(n) {
     const h = hunt(tape, win(), { seed: S.hunt.seed++ * 7919, count: n });
@@ -359,12 +361,12 @@ export function createDesk({ tape, events = [], mode = 'replay', today, window, 
       if (how.off) continue;
       if (st.run) watch(st);
       const r = st.run, e = r && st.exams[r.version];
-      if (r?.mode === 'practice' && r.days === POLICY.practiceDays && e?.ok && e.verdict !== 'sinks') ask('live', st.id, r.version, { by: 'agent', why: `It has practised for ${r.days} days and made ${((worthOf(r) / r.terms.money - 1) * 100).toFixed(1)}%.` });
-      if (r?.mode === 'live' && (signatures.get(r.ticket)?.data.until ?? 0) - S.today === 10) ask('renew', st.id, r.version, { by: 'agent', terms: r.terms, why: `Your approval ends in 10 days. It has made ${((worthOf(r) / r.terms.money - 1) * 100).toFixed(1)}% so far. Without a new one it closes everything and stops.` });
+      if (r?.mode === 'practice' && r.days === POLICY.practiceDays && e?.ok && e.verdict !== 'sinks') offer('live', st.id, r.version, { by: 'agent', why: `It has practised for ${r.days} days and made ${((worthOf(r) / r.terms.money - 1) * 100).toFixed(1)}%.` });
+      if (r?.mode === 'live' && (signatures.get(r.ticket)?.data.until ?? 0) - S.today === 10) offer('renew', st.id, r.version, { by: 'agent', terms: r.terms, why: `Your approval ends in 10 days. It has made ${((worthOf(r) / r.terms.money - 1) * 100).toFixed(1)}% so far. Without a new one it closes everything and stops.` });
       const c = st.challenger;
       if (c && c.days === POLICY.trialDays && practised(st, c.version) >= POLICY.trialDays) {
         const champ = r.book.curve.slice(-c.days), a = (champ.at(-1) / champ[0] - 1) * 100, b = (worthOf(c) / c.terms.money - 1) * 100;
-        if (b > a) ask('swap', st.id, c.version, { by: 'agent', terms: r.terms, why: `Over ${c.days} days side by side it made ${b.toFixed(1)}%, against ${a.toFixed(1)}% for the live version.`, evidence: { a: +a.toFixed(2), b: +b.toFixed(2), from: r.version } });
+        if (b > a) offer('swap', st.id, c.version, { by: 'agent', terms: r.terms, why: `Over ${c.days} days side by side it made ${b.toFixed(1)}%, against ${a.toFixed(1)}% for the live version.`, evidence: { a: +a.toFixed(2), b: +b.toFixed(2), from: r.version } });
         else { endRun(st, 'challenger', 'It did not beat the live version', 'swap'); note(`${st.title}: the new version did worse than the live one, so it was dropped.`, st.id); }
       }
     }
@@ -396,7 +398,7 @@ export function createDesk({ tape, events = [], mode = 'replay', today, window, 
       const tried = all.map((p) => { const t = trial(p.rules, tape, win()); return { p, above: t ? t.sharpe - t.water : -9 }; }).sort((a, b) => b.above - a.above);
       S.tries += all.length;
       if (!all.length) no('Nothing new stands out in the facts today. Move on a few weeks, or type your own idea');
-      return tried.slice(0, 3).map(({ p }) => addIdea(p, { by: 'house', tried: all.length }, 'agent'));
+      return { tried: all.length, above: tried.slice(0, 3).filter((x) => x.above > 0).length, ids: tried.slice(0, 3).map(({ p }) => addIdea(p, { by: 'house', tried: all.length }, 'agent')) };
     },
     idea: (text) => { const r = readIdea(text, tape.ids); if (!r.ok) no(r.why); return { id: addIdea(r.proposal, { by: 'you' }, 'person'), understood: r.understood }; },
     edit: (strategy, rules, why) => { const st = find(strategy), id = addVersion(st, rules, why || 'You changed it', 'person'); if (!st.run) st.current = id; return id; },

@@ -12,9 +12,9 @@ export function changes(spec, markets) {
     try { const s = check({ ...spec, ...patch }, markets); if (versionId(s) !== versionId(spec)) out.push({ why, spec: s }); } catch { /* not a legal version */ }
   };
   for (const f of [0.75, 1.3]) {
-    add(`${K.a.name} ${f < 1 ? 'shorter' : 'longer'}`, { signal: { ...spec.signal, a: clampTo(spec.signal.a * f, K.a) } });
-    const b = spec.signal.b * f || (f > 1 ? 5 : 0);
-    add(`${K.b.name} ${f < 1 ? 'lower' : 'higher'}`, { signal: { ...spec.signal, b: clampTo(b, K.b) } });
+    const a = clampTo(spec.signal.a * f, K.a), b = clampTo(spec.signal.b * f || (f > 1 ? 5 : 0), K.b);
+    add(`${K.a.name}: ${a} instead of ${spec.signal.a}`, { signal: { ...spec.signal, a } });
+    add(`${K.b.name}: ${b} instead of ${spec.signal.b}`, { signal: { ...spec.signal, b } });
   }
   add('Only with the 200-day average on its side', { filter: 200 });
   if (spec.filter) add('Without the long-average filter', { filter: 0 });

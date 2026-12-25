@@ -291,6 +291,7 @@ export function waiting(spec, tape, i, book) {
         else if (Math.abs(g / price - 1) < Math.abs(level / price - 1)) level = g;
       }
     }
+    if (!(level > 0) && !note) note = held ? 'no close tomorrow would make it sell' : 'no close tomorrow would make it buy';
     out.push({ market: leg.market, side: leg.side, act, level: level > 0 && Number.isFinite(level) ? level : null, away: level > 0 ? (level / price - 1) * 100 : null, note, price });
   }
   return out;

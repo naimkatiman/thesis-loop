@@ -1,8 +1,8 @@
 // The six stages. Each function draws one screen from the view; nothing here decides anything.
 
 import { h, btn, pct, usd, price, two, date, many, low, mark, fold, out, chart, spark } from './parts.js';
-import { KINDS } from './core/rules.js';
-import { TAGS } from './core/review.js';
+import { KINDS } from '../core/rules.js';
+import { TAGS } from '../core/review.js';
 
 export const STAGES = [['research', 'Research'], ['build', 'Build'], ['test', 'Test'], ['live', 'Trade'], ['watch', 'Watch'], ['review', 'Review']];
 const STATUS = { paused: 'Paused', practice: 'Practising', live: 'Live, paper money', halted: 'Stopped', retired: 'Finished' };
@@ -38,7 +38,7 @@ export function build(v, app) {
   const st = app.selected; if (!st) return noIdea(app, 'Nothing to build yet');
   const c = cur(st), running = st.run ?? st.challenger, cites = (list) => h('ul', {}, list.map((f) => h('li', {}, out(f.url, f.text))));
   return [
-    head(st.title, st.claim, h('p.meta', {}, badge(st), ` ${SOURCES[st.source.by]}${st.source.model ? ` (${st.source.model})` : ''}, ${date(st.day)}`)),
+    head(st.title, st.claim.replace(/[.\s]+$/, '') === st.title.replace(/[.\s]+$/, '') ? '' : st.claim, h('p.meta', {}, badge(st), ` ${SOURCES[st.source.by]}${st.source.model ? ` (${st.source.model})` : ''}, ${date(st.day)}`)),
     (st.for.length || st.against.length) ? h('section.cols', {}, h('div', {}, h('h2', {}, 'Speaks for it'), cites(st.for)), h('div', {}, h('h2', {}, 'Speaks against it'), st.against.length ? cites(st.against) : h('p', {}, 'Nothing was given. That is a warning in itself.'))) : null,
     st.notes.length ? h('section', {}, h('ul.notes', {}, st.notes.map((n) => h('li', {}, n)))) : null,
     st.dropped ? h('p.fine', {}, `${many(st.dropped, 'reference')} pointed at facts that do not exist, so ${st.dropped === 1 ? 'it was' : 'they were'} left out.`) : null,
@@ -61,7 +61,7 @@ export function test(v, app) {
   const box = (title, p) => h('div', {}, h('h3', {}, title), h('p.fine', {}, period(p)), chart({ yours: p.curve, other: p.holdCurve, from: p.from, to: p.to, name: 'This version' }), h('p.nums', {}, `${many(p.trades, 'trade')}, ${p.wins} won. Worst fall ${p.fall.toFixed(0)}%, against ${p.holdFall.toFixed(0)}% for holding. Costs ${usd(p.fees)}.`));
   const next = st.status === 'paused' || st.status === 'halted' ? (c.practised >= v.policy.practiceDays ? btn('Ask to go live', () => app.ask('live', st), 'main') : btn('Ask to start practice', () => app.ask('practice', st), 'main')) : null;
   return [
-    h('header.top.verdict', {}, h('p.meta', {}, st.title, ` · version ${c.n}`), h('h1', {}, wet ? (b ? `On unseen prices, ${b} of ${total} versions stay above water` : `On unseen prices, all ${total} versions go under`) : `${a} of ${total} versions of this idea are above water`),
+    h('header.top.verdict', {}, h('p.meta', {}, `${st.title}, version ${c.n}`), h('h1', {}, wet ? (b ? `On unseen prices, ${b} of ${total} versions stay above water` : `On unseen prices, all ${total} versions go under`) : `${a} of ${total} versions of this idea are above water`),
       h('p.lede', {}, wet ? `The water is higher because it is measured on other prices, ${period(e.unseen)}. Settings that shone on old prices rarely keep their height.` : `Each point is one setting, tested with costs on prices from ${period(e.search)}. Water is the better of holding these markets and holding cash.`)),
     h('div.ground-wrap', {}, app.groundBox, h('div.act.over', {}, h('button.btn.water', { type: 'button', onclick: () => app.flood(st) }, wet ? 'Back to the old prices' : f ? 'Flood it again' : 'Flood it with prices it never saw'), btn(app.flat ? 'Show in 3D' : 'Show the numbers', () => app.toggleFlat(), 'quiet'))),
     !f && h('p.fine', {}, `Flooding shows how all ${total} settings did on the unseen prices. After that, picking a better one is no longer a fair test, so new versions of this idea are marked down for ${total} extra looks.`),
@@ -88,7 +88,7 @@ function runCard(v, st, r, app, title) {
     h('div.figures', {}, fig(usd(r.value), r.mode === 'live' ? 'worth now' : 'pretend money'), fig(pct(r.gain), 'since it started'), fig(pct(r.hold), 'if you had held'), r.mode === 'live' ? fig(`${r.fall.toFixed(1)}% of ${r.terms.fall}%`, 'loss limit used') : fig(`${Math.min(r.days, v.policy.practiceDays)} of ${v.policy.practiceDays}`, 'practice days')),
     r.curve.length > 3 && chart({ yours: r.curve, from: r.start, to: v.today, name: 'Value' }),
     r.open.length ? h('ul.open', {}, r.open.map((p) => h('li', {}, h('b', {}, `${p.side === 'short' ? 'Short ' : ''}${p.market}`), ` ${usd(p.worth)}, ${pct(p.pct)} since ${date(p.day, false)} at ${price(p.entry)}`))) : h('p', {}, 'Holding cash.'),
-    r.waiting.length ? h('div', {}, h('h3', {}, 'What its rule is waiting for'), h('ul.waiting', {}, r.waiting.map((w) => h('li', {}, h('b', {}, w.market), ' ', w.level ? [dist(w), h('span.away', {}, `${Math.abs(w.away).toFixed(1)}% away`)] : low(w.note || 'waits for its rule'))))) : h('p.fine', {}, 'A pair acts on two prices at once, so there is no single level to wait for.'));
+    r.waiting.length ? h('div', {}, h('h3', {}, 'What its rule is waiting for'), h('ul.waiting', {}, r.waiting.map((w) => h('li', {}, h('b', {}, w.market), ' ', w.level ? [dist(w), h('span.away', {}, `${Math.abs(w.away).toFixed(1)}% away`)] : low(w.note))))) : h('p.fine', {}, 'A pair acts on two prices at once, so there is no single level to wait for.'));
 }
 const fig = (n, l) => h('div', {}, h('b', {}, n), h('span', {}, l));
 
@@ -133,7 +133,8 @@ export function review(v, app) {
 }
 function recordText(l, v) {
   const d = l.data, s = v.strategies.find((x) => x.id === d.strategy)?.title ?? '', who = { person: 'You', agent: 'An agent', clock: 'The desk' }[l.by];
-  return { opened: 'The desk opened', idea: `${who} added "${s}"`, version: `${who} wrote a new version of "${s}"`, exam: `Tested "${s}"`, asked: `${who} asked for a signature`, signed: `You signed: ${({ practice: 'practice', live: 'live money', trial: 'a trial', swap: 'a new version', renew: 'a renewal', shares: 'new shares', stop: 'the end' })[d.kind]}${s ? ` for "${s}"` : ''}`, declined: `You said no${s ? ` to "${s}"` : ''}`, started: `Started "${s}" (${d.mode === 'live' ? 'live' : 'practice'})`, ended: `Ended "${s}": ${low(d.why ?? '')}`, order: `${d.act === 'short' ? 'Shorted' : 'Bought'} ${d.market} for ${usd(d.amount)}`, trade: `Closed ${d.market}: ${usd(d.gain, 2)}`, refused: `Cut an order in ${d.market} from ${usd(d.asked)} to ${usd(d.allowed)}: ${low(d.why ?? '')}`, halted: `Stopped "${s}": ${low(d.why ?? '')}`, looked: `Reviewed "${s}"`, flooded: `You looked at every setting of "${s}" on the unseen prices`, limits: 'You changed the desk limits', terms: 'You changed the terms of a request', stopped: d.all ? 'You stopped everything' : `You stopped "${s}"`, retired: `Finished "${s}"`, doubted: `The skeptic wrote about "${s}"`, search: `You switched the search ${d.on ? 'on' : 'off'}`, away: `The app was off for ${many(d.days, 'day')}`, resumed: 'Opened again after an unfinished save' }[l.type] ?? l.type;
+  const say = { opened: () => 'The desk opened', idea: () => `${who} added "${s}"`, version: () => `${who} wrote a new version of "${s}"`, exam: () => `Tested "${s}"`, asked: () => `${who} asked for a signature`, signed: () => `You signed: ${({ practice: 'practice', live: 'live money', trial: 'a trial', swap: 'a new version', renew: 'a renewal', shares: 'new shares', stop: 'the end' })[d.kind]}${s ? ` for "${s}"` : ''}`, declined: () => `You said no${s ? ` to "${s}"` : ''}`, started: () => `Started "${s}" (${d.mode === 'live' ? 'live' : 'practice'})`, ended: () => `Ended "${s}": ${low(d.why ?? '')}`, order: () => `${d.act === 'short' ? 'Shorted' : 'Bought'} ${d.market} for ${usd(d.amount)}`, trade: () => `Closed ${d.market}: ${usd(d.gain, 2)}`, refused: () => `Cut an order in ${d.market} from ${usd(d.asked)} to ${usd(d.allowed)}: ${low(d.why ?? '')}`, halted: () => `Stopped "${s}": ${low(d.why ?? '')}`, looked: () => `Reviewed "${s}"`, flooded: () => `You looked at every setting of "${s}" on the unseen prices`, limits: () => 'You changed the desk limits', terms: () => 'You changed the terms of a request', stopped: () => d.all ? 'You stopped everything' : `You stopped "${s}"`, retired: () => `Finished "${s}"`, doubted: () => `The skeptic wrote about "${s}"`, search: () => `You switched the search ${d.on ? 'on' : 'off'}`, away: () => `The app was off for ${many(d.days, 'day')}`, resumed: () => 'Opened again after an unfinished save' }[l.type];
+  return say ? say() : l.type;
 }
 
 const noIdea = (app, title) => [head(title, 'Start with an idea. It can be a feeling: rules and tests come after.'), h('div.act', {}, btn('Go to research', () => app.go('research'), 'main'))];

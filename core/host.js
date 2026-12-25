@@ -4,7 +4,7 @@
 import { makeTape, dayNumber } from './engine.js';
 import { cleanEvents } from './research.js';
 import { createDesk } from './desk.js';
-import { join, closes, quotes } from './feeds.js';
+import { join, closes, quotes, FeedError } from './feeds.js';
 import { Refused, plain } from './rules.js';
 
 export const REPLAY = { from: '2018-01-01', split: '2023-01-01', today: '2025-01-01' };
@@ -15,7 +15,7 @@ const DAY = 864e5;
  * get: fetch, for live prices. news: () → events, on the server only.
  */
 export async function createHost({ mode, archive, events, store, get = globalThis.fetch, news = null, now = () => Date.now(), changed = () => {} }) {
-  let desk, tape, status = { ok: true, since: null, why: '', left: {}, source: '', checked: null }, own = cleanEvents(events, Object.keys(archive.markets));
+  let desk, tape, good = null, pending = [], status = { ok: true, since: null, why: '', left: {}, source: '', checked: null }, own = cleanEvents(events, Object.keys(archive.markets));
   const saved = await store.load();
 
   async function livePrices() {
@@ -33,10 +33,13 @@ export async function createHost({ mode, archive, events, store, get = globalThi
     else tape = makeTape({ ...archive, label: 'Recorded prices' });
     if (from && from.state.markets && from.state.markets.some((m) => !tape.ids.includes(m))) throw new Refused(`This desk needs prices for ${from.state.markets.filter((m) => !tape.ids.includes(m)).join(', ')}, and there are none right now`);
     const at = (s) => dayNumber(s) - tape.start, today = mode === 'live' ? tape.length - 1 : at(REPLAY.today);
-    desk = createDesk({ tape, events: own, mode, today, window: { from: at(REPLAY.from), split: at(REPLAY.split) }, saved: from, onLine: (l) => store.line?.(l) });
+    desk = createDesk({ tape, events: own, mode, today, window: { from: at(REPLAY.from), split: at(REPLAY.split) }, saved: from, onLine: (l) => pending.push(l) });
     if (from && mode === 'live') catchUp();
   }
-  const keep = () => { const s = desk.save(); s.state.markets = tape.ids; return store.save(s); };
+  /** Save: first the new lines of the record, then the state they lead to. */
+  async function keep() { const s = desk.save(); s.state.markets = tape.ids; const lines = pending; pending = []; for (const l of lines) await store.line?.(l); await store.save(s); good = s; }
+  /** A fault half way through a request must not leave half a day behind, so the desk goes back to the last good save. */
+  async function undo(e) { if (!(e instanceof Refused || e instanceof FeedError) && good && desk) { pending = []; await open(structuredClone(good)); } return e; }
 
   /** Days that passed while nothing was running: prices are recorded, but only the newest close can trade. */
   function catchUp() { const days = tape.start + tape.length - 1 - desk.view().today; if (days > 0) desk.clock.missed(days); }
@@ -57,7 +60,7 @@ export async function createHost({ mode, archive, events, store, get = globalThi
       desk.clock.mark(await quotes({ get }));
       fine();
       await keep();
-    } catch (e) { bad(e); }
+    } catch (e) { bad(await undo(e)); }
     changed();
   }
 
@@ -76,10 +79,10 @@ export async function createHost({ mode, archive, events, store, get = globalThi
       if (side === 'host' && fn === 'lines') return desk.save().lines;
       const all = sides();
       if (!Object.hasOwn(all, side) || !Object.hasOwn(all[side], fn) || !Array.isArray(args)) throw new Refused('That is not something this desk can do');
-      const out = all[side][fn](...args);
+      let out; try { out = all[side][fn](...args); } catch (e) { throw await undo(e); }
       if (!(side === 'agent' && ['facts', 'events', 'lessons'].includes(fn))) await keep();
       return out;
     },
-    async reset() { desk = null; await store.save(null); if (mode === 'live') await poll(); else await open(null); if (desk) await keep(); },
+    async reset() { desk = null; good = null; pending = []; await store.save(null); if (mode === 'live') await poll(); else await open(null); if (desk) await keep(); },
   };
 }

@@ -1,7 +1,7 @@
 // Dialogs: the approval, the rule editor, limits and the AI key.
 
 import { h, btn, pct, usd, two, date, many, low, holdButton, mark } from './parts.js';
-import { KINDS, check, describe } from './core/rules.js';
+import { KINDS, check, describe } from '../core/rules.js';
 
 export function sheet(title, build) {
   const d = h('dialog.sheet', { 'aria-label': title }), close = () => { d.close(); };
@@ -26,7 +26,7 @@ const ASKS = {
 
 /** The request for a signature. It shows the exact version, what it failed, and the limits, and needs a deliberate hold. */
 export function ticketSheet(v, t, app) {
-  const [title, text] = ASKS[t.kind], st = v.strategies.find((s) => s.id === t.strategy), ver = st?.versions.find((x) => x.id === t.version), exam = st?.exams[t.version], money = ['live', 'swap', 'renew'].includes(t.kind);
+  const st = v.strategies.find((s) => s.id === t.strategy), ver = st?.versions.find((x) => x.id === t.version), [title, text] = t.kind === 'practice' && st.run ? ['Practise the changed version?', 'The present practice ends and a new one starts with pretend money. The 20 days start again.'] : ASKS[t.kind], exam = st?.exams[t.version], money = ['live', 'swap', 'renew'].includes(t.kind);
   const failed = money && t.kind !== 'renew' ? (exam?.checks ?? []).filter((c) => !c.pass) : [], knows = money ? (exam?.checks ?? []).filter((c) => !c.pass) : [];
   sheet(title, (close) => {
     const err = h('p.err', { hidden: true, role: 'alert' }), form = h('div.terms', {}), understood = h('input', { id: 'knows', type: 'checkbox' });
@@ -43,7 +43,7 @@ export function ticketSheet(v, t, app) {
     });
     return [
       h('p', {}, text), t.why && h('p.why', {}, t.by === 'agent' ? 'The agent says: ' : '', t.why),
-      st && h('p.meta', {}, h('b', {}, st.title), ` · version ${ver.n} · `, h('code', {}, ver.id)),
+      st && h('p.meta', {}, h('b', {}, st.title), `, version ${ver.n}, fingerprint `, h('code', {}, ver.id)),
       t.evidence?.plans && h('table.compare', {}, h('tr', {}, h('th', {}, 'On the old prices'), h('th.n', {}, 'Sharpe'), h('th.n', {}, 'Worst fall')), t.evidence.plans.map((p) => h('tr', {}, h('td', {}, p.name, h('small', {}, p.weights.map((w, k) => `${t.evidence.names[k]} ${Math.round(w * 100)}%`).join(', '))), h('td.n', {}, two(p.sharpe)), h('td.n', {}, `${p.fall}%`)))),
       t.evidence?.tried && [h('div.diffs', {}, ver.diff.map(([k, a, b]) => h('p.diff', {}, h('span', {}, k), h('del', {}, a), h('ins', {}, b)))), h('table.compare', {}, h('tr', {}, h('td', {}), h('th.n', {}, 'Now'), h('th.n', {}, 'New')), [['Sharpe on old prices', two(t.evidence.before), two(t.evidence.after)], ['Worst fall there', `${t.evidence.fallBefore}%`, `${t.evidence.fallAfter}%`], ['Since it started', pct(t.evidence.recentBefore), pct(t.evidence.recentAfter)]].map((r) => h('tr', {}, h('td', {}, r[0]), h('td.n', {}, r[1]), h('td.n', {}, r[2])))), h('p.fine', {}, `Best of ${t.evidence.tried} changes tried. With that many tries, some improvement is always luck.`)],
       ver && t.kind !== 'stop' && !t.evidence?.tried && h('dl.rules', {}, ver.lines.map(([k, x]) => h('div', {}, h('dt', {}, k), h('dd', {}, x)))),

@@ -100,6 +100,12 @@ export function houseIdeas(all, { markets, lessons = {}, seen = new Set() }) {
       [`${beaten}.high`, `${beaten}.30d`], [`${beaten}.avg200`, `${beaten}.90d`],
       { legs: [{ market: beaten, side: 'long', share: 1 }], signal: { on: 'each', kind: 'dip', a: 30, b: 15 }, stop: 20, maxDays: 45, review: plan(['rates', 'rules']), wrongIf });
   }
+  const known = ['BTC', 'ETH'].filter((m) => live.includes(m));
+  if (known.length === 2) {
+    add('The textbook rule on BTC and ETH', 'Buy when a market makes a new high and leave when it makes a new low. Traders have used this since the 1970s because it cuts losses early. It is well known, so others are doing the same.',
+      ['BTC.365d', 'ETH.365d'], ['BTC.swing', 'ETH.high'],
+      { legs: known.map((market) => ({ market, side: 'long', share: 0.5 })), signal: { on: 'each', kind: 'breakout', a: 55, b: 20 }, calm: 40, review: plan(), wrongIf });
+  }
   if (second) {
     add(`Ride the long trend in ${first} and ${second}`, `A slow average crossing changes its mind rarely, so it pays few fees. It gives up the start and the end of every move to be in the middle of the long ones.`,
       [`${first}.365d`, `${second}.365d`], [`${second}.90d`, `${first}.swing`],

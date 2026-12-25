@@ -5,11 +5,11 @@ import { h, btn, usd, pct, date, many, low } from './parts.js';
 import { STAGES, research, build, test, live, watch, review } from './stages.js';
 import { ticketSheet, editSheet, limitsSheet, aiSheet, askSheet } from './sheets.js';
 import { createGround, flatGround, still } from './ground.js';
-import { KINDS } from './core/rules.js';
-import { cleanEvents } from './core/research.js';
-import { research as aiResearch, doubt as aiDoubt, retune as aiRetune } from './core/agents.js';
-import { claude } from './core/claude.js';
-import { dayNumber, dayText } from './core/engine.js';
+import { KINDS } from '../core/rules.js';
+import { cleanEvents } from '../core/research.js';
+import { research as aiResearch, doubt as aiDoubt, retune as aiRetune } from '../core/agents.js';
+import { claude } from '../core/claude.js';
+import { dayNumber, dayText } from '../core/engine.js';
 
 const $ = (id) => document.getElementById(id), root = document.documentElement;
 const remember = (k, v) => { try { if (v === undefined) return localStorage.getItem(`loop-${k}`); localStorage.setItem(`loop-${k}`, v); } catch { /* private window */ } return null; };
@@ -21,7 +21,7 @@ const app = {
   get selected() { return this.v?.strategies.find((s) => s.id === this.id) ?? this.v?.strategies.filter((s) => s.status !== 'retired').at(-1) ?? null; },
 
   // ---- moving around ----
-  go(stage, id) { if (id) this.id = id; this.flooded = false; if (location.hash.slice(1) !== stage) location.hash = stage; else this.show(); if (id || stage !== this.last) scrollTo(0, 0); this.last = stage; },
+  go(stage, id) { if (id) this.id = id; if (stage !== this.stage) $('toast').hidden = true; this.flooded = false; if (location.hash.slice(1) !== stage) location.hash = stage; else this.show(); if (id || stage !== this.last) scrollTo(0, 0); this.last = stage; },
   show() {
     const want = location.hash.slice(1); this.stage = DRAW[want] ? want : this.v?.strategies?.length && want !== 'start' ? 'research' : 'start';
     this.draw();
@@ -53,7 +53,7 @@ const app = {
     const bad = v.mode === 'live' && (!v.feed.ok || Object.keys(v.feed.left ?? {}).length); $('feed').hidden = !bad;
     if (bad) $('feed').textContent = !v.feed.ok ? `Prices are not arriving since ${new Date(v.feed.since).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. Nothing trades until they do. ${v.feed.why}` : `No usable prices for ${Object.entries(v.feed.left).map(([m, w]) => `${m} (${w})`).join(', ')}. The other markets carry on.`;
   },
-  ticketName(t) { const s = this.v.strategies.find((x) => x.id === t.strategy)?.title; return { practice: 'Start practice', live: 'Go live', trial: 'Try a new version', swap: 'Replace the live version', renew: 'Renew', shares: 'Change the shares', stop: 'Was it wrong?' }[t.kind] + (s ? `: ${s}` : ''); },
+  ticketName(t) { const st = this.v.strategies.find((x) => x.id === t.strategy), s = st?.title; return { practice: st?.run ? 'Practise a changed version' : 'Start practice', live: 'Go live', trial: 'Try a new version', swap: 'Replace the live version', renew: 'Renew', shares: 'Change the shares', stop: 'Was it wrong?' }[t.kind] + (s ? `: ${s}` : ''); },
 
   /** The first screen: one real idea, its ground, and the flood. */
   start() {
@@ -104,19 +104,19 @@ const app = {
   },
   cost(u) { return u ? ` It cost about $${u.dollars.toFixed(2)}.` : ''; },
   async idea(text) {
-    if (!this.aiReady) { const r = await this.run('Turning it into rules', () => this.link.do('person', 'idea', text)); if (r) { this.say(`${r.understood.join('. ')}. Check the rules before you test them.`); this.go('build', r.id); } return; }
+    if (!this.aiReady) { const r = await this.run('Turning it into rules', () => this.link.do('person', 'idea', text)); if (r) { this.go('build', r.id); this.say(`${r.understood.join('. ')}.`); } return; }
     await this.claudeIdeas(text);
   },
   async scan() {
     if (this.aiReady) return this.claudeIdeas('');
-    const ids = await this.run('Reading the facts and trying a few ideas on old prices', () => this.link.do('person', 'scan'));
-    if (ids) this.say(`${many(ids.length, 'idea')} added. They did best on the old prices out of the ones tried, so test them.`);
+    const r = await this.run('Reading the facts and trying a few ideas on old prices', () => this.link.do('person', 'scan'));
+    if (r) this.say(`Tried ${r.tried} and kept ${r.ids.length}. ${r.above ? `${r.above} of them did better than holding on the old prices.` : 'None did better than holding on the old prices, so expect them to sink.'}`);
   },
   async claudeIdeas(topic) {
     const v = this.v, r = await this.run(topic ? 'Claude is reading the facts and your idea' : 'Claude is reading the facts and writing three ideas', async () => aiResearch({ ask: await this.asker(), agent: this.agentSide(), markets: v.markets, date: dayText(v.today), topic, web: this.web, lessons: v.strategies.flatMap((s) => s.lessons) }));
     if (!r) return;
     if (!r.made.length) return this.say(`Nothing usable came back. ${r.refused[0] ?? ''}`, true);
-    this.say(`${many(r.made.length, 'idea')} added${r.refused.length ? `, ${r.refused.length} refused because the rules were not allowed` : ''}.${this.cost(r.usage)}`); this.go('build', r.made[0]);
+    this.go('build', r.made[0]); this.say(`${many(r.made.length, 'idea')} added${r.refused.length ? `, ${r.refused.length} refused because the rules were not allowed` : ''}.${this.cost(r.usage)}`);
   },
   async playRecorded() {
     const rec = this.recorded, by = Object.fromEntries(rec.answers.map((a) => [a.role + (a.idea ?? ''), a.text]));
@@ -126,14 +126,14 @@ const app = {
       for (const [k, id] of out.made.entries()) if (by[`skeptic${k}`]) await aiDoubt({ ask: async () => ({ json: JSON.parse(by[`skeptic${k}`]), model: rec.model }), agent: this.agentSide(), strategy: view.strategies.find((s) => s.id === id) });
       return out;
     });
-    if (r) { this.say(`${many(r.made.length, 'idea')} from a recorded run on ${date(dayNumber(rec.recorded))}. ${rec.how}`); this.go('build', r.made[0]); }
+    if (r) { this.go('build', r.made[0]); this.say(`${many(r.made.length, 'idea')} from a recorded run on ${date(dayNumber(rec.recorded))}. ${rec.how}`); }
   },
   async doubt(st) { const r = await this.run('The skeptic is looking for what is wrong with it', async () => aiDoubt({ ask: await this.asker(), agent: this.agentSide(), strategy: st })); if (r) this.say(`${many(r.count, 'doubt')} added.${this.cost(r.usage)}`); },
   async retune(st) { const r = await this.run('Claude is reading the results and lessons', async () => aiRetune({ ask: await this.asker(), agent: this.agentSide(), strategy: st, markets: this.v.markets })); if (r) this.say(`${r.ticket ? 'One change suggested. It waits for your yes.' : `No change. ${r.why}`}${this.cost(r.usage)}`); },
   async test(st) { this.flooded = false; const ok = await this.run('Testing it: old prices, unseen prices, 169 neighbours and 1,000 random copies', () => this.link.do('person', 'test', st.id)); if (ok) this.go('test', st.id); },
   async ask(kind, st) { const id = await this.run('Writing the request', () => this.link.do('person', 'ask', kind, st.id), true); if (id) this.openTicket(id); },
   openTicket(id) { const t = this.v.tickets.find((x) => x.id === id); if (t) { this.pause(); ticketSheet(this.v, structuredClone(t), this); } },
-  async signed(t, st) { await this.refresh(); this.say({ practice: 'Practice starts with the next price.', live: 'It is live, inside your limits.', trial: 'The new version practises beside the live one.', swap: 'The new version took over.', renew: 'Renewed.', shares: 'The shares changed.', stop: 'It is over. The write-up is ready.' }[t.kind]); this.go(t.kind === 'stop' ? 'review' : 'live', st?.id); },
+  async signed(t, st) { await this.refresh(); this.go(t.kind === 'stop' ? 'review' : 'live', st?.id); this.say({ practice: 'Practice starts with the next price.', live: 'It is live, inside your limits.', trial: 'The new version practises beside the live one.', swap: 'The new version took over.', renew: 'Renewed.', shares: 'The shares changed.', stop: 'It is over. The write-up is ready.' }[t.kind]); },
   edit(st) { editSheet(this.v, st, this); },
   choose: (st, id) => app.run('Switching', () => app.link.do('person', 'choose', st.id, id), true),
   look: async (st) => { const r = await app.run('Trying single changes on the old prices', () => app.link.do('person', 'look', st.id)); if (r) app.say(r.found ? `This helped most: ${low(r.found)}. ${r.ticket ? 'It waits for your yes.' : ''}` : 'No single change was clearly better.'); },

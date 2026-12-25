@@ -211,3 +211,25 @@ test('days the app was off are counted but never traded, and the next close puts
   assert.equal(a.view().today, day + 60); assert.equal(st(a, id).run.days, 60); assert.equal(st(a, id).versions[0].practised, practice);
   assert.ok(n() >= before);
 });
+
+test('a full house does not stop the clock: what the desk may not suggest today is simply not suggested', () => {
+  const d = makeDesk(), ids = [];
+  for (let k = 0; k < 9; k += 1) { const id = d.agent.propose(idea({ ...RULES, signal: { on: 'each', kind: 'breakout', a: 15 + k, b: 8 } })); d.person.test(id); try { sign(d, d.person.ask('practice', id)); ids.push(id); } catch (e) { assert.match(e.message, /Too many/); } }
+  assert.equal(ids.length, 8);
+  d.clock.next(120);
+  assert.equal(d.verify(), null);
+});
+
+test('a fault half way through a day puts the desk back to its last good save', async () => {
+  const { createHost } = await import('../core/host.js'), { readFileSync } = await import('node:fs');
+  const read = (p) => JSON.parse(readFileSync(new URL(p, import.meta.url))), kept = { state: null, lines: [] }, archive = read('../data/prices.json');
+  const store = { load: async () => null, save: async (s) => { kept.state = s; }, line: (l) => { kept.lines.push(l); } };
+  const host = await createHost({ mode: 'replay', archive, events: read('../data/events.json'), store }), made = await host.do('person', 'idea', ['Bitcoin breaks out to new highs']);
+  await host.do('person', 'test', [made.id]);
+  const t = await host.do('person', 'ask', ['practice', made.id]); await host.do('person', 'sign', [t, host.view().tickets[0].digest, []]); await host.do('clock', 'next', [5]);
+  const before = JSON.stringify(host.view()), hyp = Math.max; let n = 0;
+  Math.max = (...a) => { if (++n > 9) throw new TypeError('a made-up fault'); return hyp(...a); };
+  try { await assert.rejects(host.do('clock', 'next', [7]), /made-up/); } catch (e) { Math.max = hyp; throw e; } finally { Math.max = hyp; }
+  assert.equal(JSON.stringify(host.view()), before); assert.equal(kept.lines.length, host.lines().length);
+  await host.do('clock', 'next', [7]); assert.equal(host.verify(), null); assert.equal(kept.lines.length, host.lines().length); assert.deepEqual(kept.lines.at(-1), host.lines().at(-1));
+});
