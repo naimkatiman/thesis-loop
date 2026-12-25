@@ -35,7 +35,7 @@ export async function start({ mode = 'live', port = 8790, folder = join(ROOT, '.
   const inTurn = (f) => { const p = queue.then(f); queue = p.catch(() => {}); return p; }; // one change at a time
 
   const server = createServer(async (req, res) => {
-    const send = (code, body, type = 'application/json; charset=utf-8', extra = {}) => { res.writeHead(code, { 'content-type': type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'x-frame-options': 'DENY', 'cross-origin-resource-policy': 'same-origin', ...extra }); res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body)); };
+    const send = (code, body, type = 'application/json; charset=utf-8', extra = {}) => { res.writeHead(code, { 'content-type': type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'same-origin', 'x-frame-options': 'DENY', 'cross-origin-resource-policy': 'same-origin', ...extra }); res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body)); };
     try {
       const at = server.address().port, names = [`127.0.0.1:${at}`, `localhost:${at}`];
       if (!names.includes(req.headers.host)) return send(403, { error: 'Open this on the computer it runs on' }); // stops other sites that point their name here
@@ -51,8 +51,9 @@ export async function start({ mode = 'live', port = 8790, folder = join(ROOT, '.
         if (req.method === 'GET' && url.pathname === '/api/view') return send(200, { ...host.view(), ai: { ready: Boolean(secret), where: 'server', model: MODEL } });
         if (req.method === 'GET' && url.pathname === '/api/stream') { res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' }); res.write(': hello\n\n'); streams.add(res); req.on('close', () => streams.delete(res)); return; }
         if (req.method !== 'POST') return send(405, { error: 'Not allowed' });
-        // a page on another site cannot set this header or this origin
-        if (req.headers['x-thesis-loop'] !== '1' || !names.map((n) => `http://${n}`).includes(req.headers.origin)) return send(403, { error: 'Requests must come from the app itself' });
+        // A page on another site can set none of these. A browser may leave out Origin on its own page, and then says so in Sec-Fetch-Site.
+        const from = req.headers.origin, own = from && from !== 'null' ? names.some((n) => from === `http://${n}`) : req.headers['sec-fetch-site'] === 'same-origin';
+        if (req.headers['x-thesis-loop'] !== '1' || !own) return send(403, { error: 'Requests must come from the app itself' });
         let raw = '';
         let size = 0;
         for await (const part of req) { size += part.length; if (size > 5_000_000) return req.destroy(); if (size <= 200_000) raw += part; }

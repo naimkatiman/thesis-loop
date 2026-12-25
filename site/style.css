@@ -123,7 +123,7 @@ dialog.sheet { margin: auto; padding: 0; border: 0; border-radius: 16px; backgro
 #busy { position: fixed; inset: auto 0 0; z-index: 40; background: var(--ink); color: var(--paper); padding: 15px 20px 12px; text-align: center; font-weight: 600 } #busy i { position: absolute; inset: 0 auto auto 0; height: 4px; width: 32%; background: var(--water); animation: slide 1.5s ease-in-out infinite } @keyframes slide { from { left: -32% } to { left: 100% } }
 #toast { position: fixed; z-index: 45; left: 50%; bottom: 24px; transform: translateX(-50%); width: max-content; max-width: min(620px, calc(100vw - 24px)); background: var(--ink); color: var(--paper); border-radius: 10px; padding: 14px 18px 11px; font-weight: 550 } #toast.bad { background: var(--bad); color: var(--on) }
 footer { padding: 24px max(20px, calc(50vw - 600px)) 34px; border-top: 1px solid var(--line); color: var(--soft); font-size: .92rem; display: grid; gap: 6px } footer p { max-width: 90ch }
-[data-stage=start] #loop { display: none } [data-stage=start] .steps, [data-stage=start] #money, [data-stage=start] .clock, [data-stage=start] #menu, [data-stage=start] #stop { display: none }
+[data-stage=start] #loop, html:not(.ready) #menu { display: none } [data-stage=start] .steps, [data-stage=start] #money, [data-stage=start] .clock, [data-stage=start] #menu, [data-stage=start] #stop { display: none }
 
 @media (max-width: 860px) {
   body { font-size: 16.5px } #bar { flex-wrap: wrap; gap: 4px 12px; padding-block: 6px } .clock { order: 0 } #money { order: 1 } #menu { order: 2 } .steps { order: 3; flex: 1 1 220px } .steps button { flex: 1 1 auto } #stop { order: 4 }

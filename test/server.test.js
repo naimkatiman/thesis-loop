@@ -28,6 +28,9 @@ test('the local server answers only the page that was opened from its own link',
     assert.equal((await call(app, '/api/view', { headers: { cookie } })).status, 200);
     assert.equal((await call(app, '/api/do', { method: 'POST', headers: { ...h, origin: 'https://evil.example' }, body })).status, 403);
     assert.equal((await call(app, '/api/do', { method: 'POST', headers: { ...h, 'x-thesis-loop': '' }, body })).status, 403);
+    const { origin, ...bare } = h; // a real browser can leave Origin out
+    assert.equal((await call(app, '/api/do', { method: 'POST', headers: { ...bare, 'sec-fetch-site': 'same-origin' }, body })).status, 200);
+    for (const x of [{}, { 'sec-fetch-site': 'cross-site' }, { 'sec-fetch-site': 'same-site' }, { origin: 'null' }, { origin: 'https://evil.example', 'sec-fetch-site': 'same-origin' }]) assert.equal((await call(app, '/api/do', { method: 'POST', headers: { ...bare, ...x }, body })).status, 403, JSON.stringify(x));
     assert.equal((await call(app, '/api/do', { method: 'POST', headers: { ...h, cookie: '' }, body })).status, 401);
     assert.equal((await call(app, '/api/view', { headers: { cookie, host: 'evil.example' } })).status, 403);
     assert.equal((await call(app, '/api/do', { method: 'GET', headers: h })).status, 405);

@@ -50,7 +50,7 @@ const app = {
     $('steps').hidden = v.mode === 'live' || v.waiting; $('stop').hidden = !v.strategies?.some((s) => s.run);
     for (const b of $('steps').querySelectorAll('button')) b.disabled = v.atEnd || Boolean(this.busy);
     $('play').textContent = this.playing ? 'Pause' : 'Play'; $('play').disabled = v.atEnd;
-    const bad = v.mode === 'live' && (!v.feed.ok || Object.keys(v.feed.left ?? {}).length); $('feed').hidden = !bad;
+    const bad = v.mode === 'live' && !v.waiting && (!v.feed.ok || Object.keys(v.feed.left ?? {}).length); $('feed').hidden = !bad;
     if (bad) $('feed').textContent = !v.feed.ok ? `Prices are not arriving since ${new Date(v.feed.since).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. Nothing trades until they do. ${v.feed.why}` : `No usable prices for ${Object.entries(v.feed.left).map(([m, w]) => `${m} (${w})`).join(', ')}. The other markets carry on.`;
   },
   ticketName(t) { const st = this.v.strategies.find((x) => x.id === t.strategy), s = st?.title; return { practice: st?.run ? 'Practise a changed version' : 'Start practice', live: 'Go live', trial: 'Try a new version', swap: 'Replace the live version', renew: 'Renew', shares: 'Change the shares', stop: 'Was it wrong?' }[t.kind] + (s ? `: ${s}` : ''); },
@@ -179,7 +179,7 @@ async function boot() {
   let queued = false;
   const changed = () => { if (queued || app.busy) return; queued = true; setTimeout(async () => { queued = false; if (!app.busy && !document.querySelector('dialog[open]')) await app.refresh().catch((e) => app.say(e.message, true)); }, 150); };
   try { app.link = await connect({ mode: root.dataset.live === 'off' ? 'replay' : app.v.mode, changed }); } catch (e) {
-    $('main').replaceChildren(h('header.top', {}, h('h1', {}, e.locked ? 'Open it from the terminal' : 'The desk could not open'), h('p.lede', {}, e.locked ? 'This app only answers the page that was opened from the address printed when it started.' : e.message)), !e.locked && location.hash !== '#start' ? h('div.act', {}, btn('Use the replay instead', () => { remember('mode', 'replay'); location.reload(); }, 'main')) : '');
+    $('main').replaceChildren(h('header.top', {}, h('h1', {}, e.locked ? 'Open it from the terminal' : 'The desk could not open'), h('p.lede', {}, e.locked ? 'This app only answers a browser that was let in once. Look at the window where you started it: it prints an address to open, and a new one each time one is used.' : e.message)), !e.locked && location.hash !== '#start' ? h('div.act', {}, btn('Use the replay instead', () => { remember('mode', 'replay'); location.reload(); }, 'main')) : '');
     return;
   }
   app.link.note = (t) => app.say(t, true);

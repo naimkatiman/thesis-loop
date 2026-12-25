@@ -4,7 +4,7 @@
 import { makeTape, dayNumber } from './engine.js';
 import { cleanEvents } from './research.js';
 import { createDesk } from './desk.js';
-import { join, closes, quotes, FeedError } from './feeds.js';
+import { join, closes, quotes, grouped, FeedError } from './feeds.js';
 import { Refused, plain } from './rules.js';
 
 export const REPLAY = { from: '2018-01-01', split: '2023-01-01', today: '2025-01-01' };
@@ -52,7 +52,7 @@ export async function createHost({ mode, archive, events, store, get = globalThi
       const newest = Math.floor(now() / DAY) - 1;
       if (tape.start + tape.length - 1 < newest && now() % DAY > 90_000) {
         const longer = await livePrices(), missing = tape.ids.filter((m) => !longer.ids.includes(m));
-        if (missing.length) throw new Refused(`There is no new close for ${missing.join(', ')}. ${Object.values(longer.left ?? status.left).join('. ')}`);
+        if (missing.length) throw new Refused(`There is no new close for ${missing.join(', ')}. ${grouped(longer.left ?? status.left)}`);
         if (news) { try { own = cleanEvents([...events, ...(await news())], tape.ids); } catch { /* headlines are optional */ } }
         desk.clock.feed({ ...longer, series: Object.fromEntries(tape.ids.map((m) => [m, longer.series[m]])) }, own);
         catchUp();

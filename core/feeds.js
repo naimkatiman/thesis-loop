@@ -95,7 +95,7 @@ export function join(archive, results, now = Date.now()) {
     else if (shared && apart > 0.06) left[m] = `it differs from the record by ${(apart * 100).toFixed(0)}% on some days`;
     else markets[m] = s;
   }
-  if (!Object.keys(markets).length) throw new FeedError(`No market has usable prices. ${Object.entries(left).map(([m, w]) => `${m}: ${w}`).join('. ')}`);
+  if (!Object.keys(markets).length) throw new FeedError(`No market has usable prices. ${grouped(left)}`);
   return { from: base.start, markets, left, source: [...new Set(Object.values(results).map((r) => r?.source).filter(Boolean))].join(', ') };
 }
 
@@ -119,4 +119,10 @@ export function parseNews(xml, feed) {
     if (out.length >= 60) break;
   }
   return out.filter((e) => e.kind !== 'news' || e.markets.length); // a headline that names no market here starts nothing and tells nothing
+}
+
+/** Reasons in words, each said once with the markets it holds for. */
+export function grouped(left) {
+  const by = {}; for (const [m, why] of Object.entries(left)) (by[why] ??= []).push(m);
+  return Object.entries(by).map(([why, ms]) => `${ms.join(', ')}: ${why}`).join('. ');
 }
