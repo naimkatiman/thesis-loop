@@ -103,7 +103,7 @@ export function check(spec, markets) {
 /** The fingerprint of an exact set of rules. An approval names this, and nothing else runs under it. */
 export const versionId = (spec) => fingerprint(spec).slice(0, 16);
 
-const list = (items) => (items.length < 2 ? items.join('') : items.slice(0, -1).join(', ') + ' and ' + items.at(-1));
+const list = (items, last = 'and') => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} ${last} ${items.at(-1)}`);
 const pct = (v) => `${+(v * 100).toFixed(1)}%`;
 
 /** The rules as sentences a person can check. */
@@ -130,12 +130,12 @@ export function describe(spec) {
     lines.push(['Trade', list([
       ...(long.length ? [`buy ${list(long.map((l) => `${l.market} (${pct(l.share)})`))}`] : []),
       ...(short.length ? [`short ${list(short.map((l) => `${l.market} (${pct(l.share)})`))}`] : []),
-    ]).replace(/^./, (c) => c.toUpperCase()) + ', each on its own signal']);
+    ]).replace(/^./, (c) => c.toUpperCase()) + (spec.legs.length > 1 ? ', each on its own signal' : '')]);
   }
   const mirrored = short.length && !pair;
   lines.push(['Get in', `When ${enter}${mirrored ? '. Shorts use the same rule upside down' : ''}`]);
   lines.push(['Get out', `When ${leave}`]);
-  if (spec.filter) lines.push(['Only if', `The price is on the right side of its ${spec.filter}-day average`]);
+  if (spec.filter) lines.push(['Only if', spec.legs.every((l) => l.side === 'long') && spec.signal.on === 'each' ? `The price is above its ${spec.filter}-day average` : `The price is on the right side of its ${spec.filter}-day average: above to buy, below to short`]);
   const guards = [];
   if (spec.stop) guards.push(`${spec.stop}% against the entry price`);
   if (spec.trail) guards.push(`${spec.trail}% back from its best close`);
@@ -145,11 +145,11 @@ export function describe(spec) {
   const looks = [`every ${spec.review.every} days`];
   if (spec.review.move) looks.push(`after a ${spec.review.move}% move in a week`);
   if (spec.review.events.length) looks.push(`after ${list(spec.review.events.map((e) => ({ rates: 'a rate decision', rules: 'a new law or ruling', network: 'a network upgrade', news: 'a matching headline' }[e])))}`);
-  lines.push(['Review', list(looks).replace(/^./, (c) => c.toUpperCase())]);
+  lines.push(['Review', list(looks, 'or').replace(/^./, (c) => c.toUpperCase())]);
   if (spec.wrongIf.length) {
     lines.push(['Wrong if', list(spec.wrongIf.map((w) => ({
       fall: `it falls ${w.at}% from its best`, losses: `it loses ${w.at} times in a row`, lag: `it is ${w.at}% behind simply holding`,
-    }[w.kind]))).replace(/^./, (c) => c.toUpperCase())]);
+    }[w.kind])), 'or').replace(/^./, (c) => c.toUpperCase())]);
   }
   return lines;
 }

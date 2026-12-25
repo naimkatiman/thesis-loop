@@ -93,7 +93,7 @@ export async function research({ ask, agent, markets, date, topic = '', lessons 
 
 export async function doubt({ ask, agent, strategy }) {
   const v = strategy.versions.find((x) => x.id === strategy.current), facts = await agent.facts(), used = new Set(v.spec.legs.map((l) => l.market));
-  const answer = await ask({ role: 'skeptic', system: PROMPTS.skeptic(), schema: DOUBTS, user: `The idea and the facts:\n${data({ title: strategy.title, claim: strategy.claim, rules: v.lines.map((l) => l.join(': ')), facts: facts.filter((f) => used.has(f.market)).map((f) => f.text) })}` });
+  const answer = await ask({ role: 'skeptic', system: PROMPTS.skeptic(), schema: DOUBTS, user: `The idea and the facts:\n${data({ title: strategy.title, claim: strategy.claim, for: strategy.for.map((f) => f.text), against: strategy.against.map((f) => f.text), rules: v.lines.map((l) => l.join(': ')), facts: facts.filter((f) => used.has(f.market)).map((f) => f.text) })}` });
   const lines = Array.isArray(answer.json?.doubts) ? answer.json.doubts : [];
   return { count: await agent.doubt(strategy.id, lines, { model: answer.model }), usage: answer.usage ?? null };
 }

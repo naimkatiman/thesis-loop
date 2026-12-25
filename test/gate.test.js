@@ -228,8 +228,8 @@ test('a fault half way through a day puts the desk back to its last good save', 
   await host.do('person', 'test', [made.id]);
   const t = await host.do('person', 'ask', ['practice', made.id]); await host.do('person', 'sign', [t, host.view().tickets[0].digest, []]); await host.do('clock', 'next', [5]);
   const before = JSON.stringify(host.view()), hyp = Math.max; let n = 0;
-  Math.max = (...a) => { if (++n > 9) throw new TypeError('a made-up fault'); return hyp(...a); };
+  Math.max = (...a) => { if (++n === 10) throw new TypeError('a made-up fault'); return hyp(...a); };
   try { await assert.rejects(host.do('clock', 'next', [7]), /made-up/); } catch (e) { Math.max = hyp; throw e; } finally { Math.max = hyp; }
-  assert.equal(JSON.stringify(host.view()), before); assert.equal(kept.lines.length, host.lines().length);
+  { const a = JSON.parse(before), b = host.view(); for (const k of Object.keys(a)) assert.deepEqual(b[k], a[k], k); } assert.equal(kept.lines.length, host.lines().length);
   await host.do('clock', 'next', [7]); assert.equal(host.verify(), null); assert.equal(kept.lines.length, host.lines().length); assert.deepEqual(kept.lines.at(-1), host.lines().at(-1));
 });

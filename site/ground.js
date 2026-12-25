@@ -94,9 +94,9 @@ export function createGround(box, { onPick = () => {}, label = '' } = {}) {
   }
 
   function camera() {
-    const wide = W / H, f = 1 / Math.tan(0.31), far = Math.max(4.7, 5.35 / Math.min(1.25, wide)) , cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch), near = 0.5, end = 20;
+    const wide = W / H, f = 1 / Math.tan(0.31), far = Math.max(wide > 1.05 ? 4.8 : 4.95, 5.4 / Math.min(1.25, wide)), cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch), near = 0.5, end = 20;
     const R = [cy, sy * sp, -sy * cp, 0, cp, sp, sy, -cy * sp, cy * cp]; // column by column
-    const P = [f / wide, f, (end + near) / (near - end), (2 * end * near) / (near - end)], up = 0.1;
+    const P = [f / wide, f, (end + near) / (near - end), (2 * end * near) / (near - end)], up = 0.24;
     const tr = [0, up * cp, up * sp - far], m = new Float32Array(16);
     for (let c = 0; c < 3; c++) { m[c * 4] = P[0] * R[c * 3]; m[c * 4 + 1] = P[1] * R[c * 3 + 1]; m[c * 4 + 2] = P[2] * R[c * 3 + 2]; m[c * 4 + 3] = -R[c * 3 + 2]; }
     m[12] = P[0] * tr[0]; m[13] = P[1] * tr[1]; m[14] = P[2] * tr[2] + P[3]; m[15] = -tr[2];
@@ -134,12 +134,12 @@ export function createGround(box, { onPick = () => {}, label = '' } = {}) {
   const along = (grid, v) => { let k = 0; while (k < grid.length - 2 && grid[k + 1] < v) k++; return Math.max(0, Math.min(grid.length - 1, k + (v - grid[k]) / (grid[k + 1] - grid[k]))); };
   function labels() {
     const { A: ga, B: gb } = M, [x, z] = spot(along(ga.grid, M.at[0]), along(gb.grid, M.at[1])), h = y3(own()) * intro + (1 - intro) * -0.475, foot = project(x, h, z);
-    put(pin, foot, M.name); pin.classList.toggle('under', own() <= level());
+    put(pin, foot, M.name); pin.style.setProperty('--s', `${Math.max(0, Math.round(foot[0] - 14 + pin.offsetWidth + 6 - W))}px`); pin.classList.toggle('under', own() <= level());
     const front = Math.cos(yaw) >= 0 ? 1 : -1, side = Math.sin(yaw) >= 0 ? -1 : 1, base = -0.7;
-    put(axes[0], project(-0.96, base, front * 1.06), String(ga.grid[0])); put(axes[1], project(0.96, base, front * 1.06), String(ga.grid.at(-1))); put(axes[2], project(0, base - 0.05, front * 1.1), ga.name);
-    put(axes[3], project(side * 1.06, base, -0.96), String(gb.grid[0])); put(axes[4], project(side * 1.06, base, 0.96), String(gb.grid.at(-1))); put(axes[5], project(side * 1.1, base - 0.05, 0), gb.name);
+    put(axes[0], project(-0.94, base, front * 1.1), String(ga.grid[0])); put(axes[1], project(0.86, base, front * 1.12), String(ga.grid.at(-1))); put(axes[2], project(0, base - 0.05, front * 1.24), ga.name);
+    put(axes[3], project(side * 1.1, base, -0.94), String(gb.grid[0])); put(axes[4], project(side * 1.12, base, 0.86), String(gb.grid.at(-1))); put(axes[5], project(side * 1.2, base - 0.05, 0), gb.name);
     put(axes[6], project(-side * 1.02, y3(level()), front * 1.02), 'Water line'); axes[6].hidden = intro < 0.99;
-    if (pickAt) { const [i, j] = pickAt, k = j * N * size + i * N, [px, pz] = spot(i, j); put(tip, project(px, y3(value(k)), pz)); } else tip.hidden = true;
+    if (pickAt) { const [i, j] = pickAt, k = j * N * size + i * N, [px, pz] = spot(i, j); const at = project(px, y3(value(k)), pz); at[0] = Math.max(-8, Math.min(at[0], W - tip.offsetWidth - 18)); put(tip, at); } else tip.hidden = true;
   }
   const num = (v) => (v < 0 ? '−' : '') + Math.abs(v).toFixed(2);
   function describe([i, j]) { const v = value(j * N * size + i * N), up = v - level(); return `${M.words(M.A.grid[i], M.B.grid[j])}: Sharpe ${num(v)}, ${up > 0 ? 'above' : 'under'} water by ${Math.abs(up).toFixed(2)}`; }

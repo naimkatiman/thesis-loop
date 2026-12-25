@@ -44,7 +44,7 @@ const app = {
     const v = this.v, open = v.tickets ?? [], n = open.length;
     for (const a of document.querySelectorAll('[data-go]')) { const on = a.dataset.go === this.stage; a.setAttribute('aria-current', on ? 'step' : 'false'); }
     $('needs').hidden = !n; $('needs').replaceChildren(...(n ? [h('b', {}, `${many(n, 'request')} waiting for your yes`), h('div.row', {}, open.slice(0, 3).map((t) => btn(this.ticketName(t), () => this.openTicket(t.id), 'need')), n > 3 && h('span', {}, `and ${n - 3} more`))] : []));
-    $('mode').textContent = v.mode === 'live' ? 'Live prices' : 'Replay of recorded prices';
+    $('mode').textContent = v.mode === 'live' ? 'Live prices' : 'Recorded prices';
     $('day').textContent = v.waiting ? '' : date(v.today);
     $('money').textContent = v.waiting ? '' : usd(v.money.worth);
     $('steps').hidden = v.mode === 'live' || v.waiting; $('stop').hidden = !v.strategies?.some((s) => s.run);
@@ -61,7 +61,7 @@ const app = {
     const total = o.search.heights.length, dry = (g) => g.heights.filter((x) => x > g.water).length, a = dry(o.search), b = dry(o.unseen), wet = this.flooded;
     return [h('section.hero', {}, this.groundBox, h('div.hero-text', {},
       h('h1', {}, wet ? (b ? `Only ${b} of ${total} stayed dry` : `All ${total} went under`) : 'Does your trading idea stay above water?'),
-      h('p', {}, wet ? `The same ${total} versions, on Bitcoin and Ether prices from ${o.unseen.years}. Holding did better than every one of them. This is why ideas get tested here before they get money.` : `This ground is one idea: buy Bitcoin and Ether when they break out. Each point is one setting, tested with costs on real prices from ${o.search.years}. Land beat simply holding, and ${a} of ${total} settings are land.`),
+      h('p', {}, wet ? `The same ${total} versions, on Bitcoin and Ether prices from ${o.unseen.years}. Holding did better than every one of them. This is why ideas get tested here before they get money.` : `Every point is one way to trade the same idea: buy Bitcoin and Ether when they break out. All were tested with costs on real prices from ${o.search.years}. Land beat simply holding, and ${a} of ${total} are land.`),
       h('div.act', {}, wet ? btn('Try your own idea', () => this.go('research'), 'main') : h('button.btn.water', { type: 'button', onclick: () => this.flood() }, 'Flood it with prices it never saw'), wet ? btn('Show it again', () => this.flood(), 'quiet') : btn('Skip to the desk', () => this.go('research'), 'quiet')),
       h('p.fine', {}, 'Paper money only. Not investment advice.')))];
   },
@@ -81,6 +81,7 @@ const app = {
     this.flooded = !this.flooded;
     if (this.g3 && !this.flat) { if (this.flooded) this.rising = true; else this.g3.flood(false); }
     this.draw();
+    const r = this.groundBox.getBoundingClientRect(); if (r.top < 60 || r.bottom > innerHeight + 40) this.groundBox.scrollIntoView({ block: 'center', behavior: still() ? 'auto' : 'smooth' });
   },
   toggleFlat() { this.flat = !this.flat; this.draw(); },
 
@@ -149,11 +150,12 @@ const app = {
 
   // ---- time, in the replay ----
   async next(days) {
+    $('toast').hidden = true;
     const before = new Set(this.v.tickets.map((t) => t.id)), notes = this.v.notes.length, on = this.v.strategies.some((s) => s.run);
     await this.run(days > 7 ? `Moving on ${days} days` : '', () => this.link.do('clock', 'next', days), days <= 7);
     const fresh = this.v.tickets.find((t) => !before.has(t.id)), loud = this.v.notes.slice(notes).findLast((n) => n.loud);
     if (fresh || loud) { this.pause(); this.say(loud ? loud.text : `Something needs you: ${this.ticketName(fresh)}.`); return false; }
-    if (!on && days <= 7 && !this.playing) this.say('The day moved on. Nothing is running yet, so nothing traded.');
+    if (!on && days <= 7 && !this.playing) this.say('Time moved on. Nothing is running, so nothing traded.');
     return !this.v.atEnd;
   },
   async play() { if (this.playing) return this.pause(); this.playing = true; while (this.playing) { if (document.querySelector('dialog[open]') || !(await this.next(1))) break; await new Promise((r) => setTimeout(r, 90)); } this.pause(); },

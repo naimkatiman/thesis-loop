@@ -24,7 +24,7 @@ export async function readNews(get = globalThis.fetch) {
   return all.flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
 }
 
-export async function start({ mode = 'live', port = 8790, folder = join(ROOT, '.desk', mode), get = globalThis.fetch, key = process.env.ANTHROPIC_API_KEY ?? '', every = 60_000, now } = {}) {
+export async function start({ mode = 'live', port = 8790, folder = join(ROOT, '.desk', mode), get = globalThis.fetch, key = process.env.ANTHROPIC_API_KEY ?? '', every = 60_000, now, onOpen = () => {} } = {}) {
   let secret = key; // kept in this process only: never sent to the page, saved or logged
   const streams = new Set(), changed = () => { for (const s of streams) s.write('data: changed\n\n'); };
   const host = await createHost({ mode, archive: json('data/prices.json'), events: json('data/events.json'), store: folderStore(folder), get, news: () => readNews(get), changed, now });
@@ -42,6 +42,7 @@ export async function start({ mode = 'live', port = 8790, folder = join(ROOT, '.
       const url = new URL(req.url, `http://${req.headers.host}`);
       if (url.pathname === '/open') {
         if (!same(url.searchParams.get('code') ?? '', invite.code)) return send(403, 'This link has been used or is not right. Start the app again for a new one.', 'text/plain; charset=utf-8');
+        invite.code = randomBytes(18).toString('base64url'); onOpen(`${url.origin}/open?code=${invite.code}`);
         return send(302, '', 'text/plain', { location: '/', 'set-cookie': `thesis_loop_${at}=${pass}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000` });
       }
       const mine = same((req.headers.cookie ?? '').split(/;\s*/).find((c) => c.startsWith(`thesis_loop_${at}=`))?.split('=')[1] ?? '', pass);
@@ -96,7 +97,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === (await import('node:fs
     const mode = has('--replay') ? 'replay' : 'live', port = has('--port') ? Number(after('--port')) : 8790;
     console.log(mode === 'live' ? 'Reading live prices. This takes a few seconds.' : 'Opening the recorded prices.');
     try {
-      const app = await start({ mode, port });
+      const app = await start({ mode, port, onOpen: (link) => console.log(`Opened. That address is used up. For another browser on this computer:\n\n  ${link}\n`) });
       console.log(`\nThesis Loop is running, with paper money only. Open this address:\n\n  ${app.link}\n\nIt keeps watching while this window is open. Press Ctrl+C to stop; the desk is saved.`);
     } catch (e) {
       console.error(e.code === 'EADDRINUSE' ? `Port ${port} is already in use. Is it running in another window? Otherwise try --port ${port + 1}` : `It could not start: ${e.message}`);

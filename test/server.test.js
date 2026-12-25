@@ -18,12 +18,13 @@ const good = (app, cookie) => ({ cookie, 'x-thesis-loop': '1', origin: app.addre
 const act = (app, cookie, side, fn, ...args) => call(app, '/api/do', { method: 'POST', headers: good(app, cookie), body: { side, fn, args } });
 
 test('the local server answers only the page that was opened from its own link', async () => {
-  const app = await start({ mode: 'replay', port: 0, folder: temp(), key: SECRET });
+  const fresh = [], app = await start({ mode: 'replay', port: 0, folder: temp(), key: SECRET, onOpen: (l) => fresh.push(l) });
   try {
     assert.equal((await call(app, '/api/view')).status, 401);
     assert.equal((await call(app, '/open?code=guess')).status, 403);
     const cookie = await enter(app), h = good(app, cookie), body = { side: 'person', fn: 'stopAll', args: [] };
-    assert.match((await call(app, app.link.slice(app.address.length))).headers['set-cookie'][0], /HttpOnly; SameSite=Strict/);
+    assert.equal((await call(app, app.link.slice(app.address.length))).status, 403, 'the address works once');
+    assert.match((await call(app, fresh[0].slice(app.address.length))).headers['set-cookie'][0], /HttpOnly; SameSite=Strict/);
     assert.equal((await call(app, '/api/view', { headers: { cookie } })).status, 200);
     assert.equal((await call(app, '/api/do', { method: 'POST', headers: { ...h, origin: 'https://evil.example' }, body })).status, 403);
     assert.equal((await call(app, '/api/do', { method: 'POST', headers: { ...h, 'x-thesis-loop': '' }, body })).status, 403);
