@@ -1,0 +1,14 @@
+{
+  "name": "thesis-loop",
+  "version": "0.1.0",
+  "description": "Trading agents that research, build, test, practise and learn, and never trade without your yes. Paper money only.",
+  "type": "module",
+  "license": "MIT",
+  "private": true,
+  "bin": { "thesis-loop": "server/index.js" },
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node server/index.js",
+    "test": "node --test --test-reporter=dot test/*.test.js"
+  }
+}
