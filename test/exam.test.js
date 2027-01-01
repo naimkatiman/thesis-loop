@@ -49,6 +49,18 @@ test('a real edge planted in the prices is found', () => {
   assert.ok(stands >= 8, `${stands} of 12 found`);
 });
 
+test('a slow rule with a real edge is called too thin to judge, never bad', () => {
+  // a hidden trend that lasts about 150 days: home ground for a slow rule, which trades only a few times a year
+  const slow = (seed) => { const roll = dice(seed), out = [100]; let d = 0.004; for (let i = 1; i < 2600; i++) { if (roll() < 1 / 150) d = -d; out.push(out[i - 1] * Math.exp(d - 0.125 / 365 + (0.5 / Math.sqrt(365)) * normal(roll))); } return out; };
+  let above = 0;
+  for (let seed = 1; seed <= 12; seed++) {
+    const e = exam(rule('trend', 20, 110), tapeOf({ BTC: slow(seed * 6007) }), W);
+    if (e.checks[0].pass || e.search.sharpe <= e.search.water) continue;
+    above++; assert.equal(e.verdict, 'thin', `seed ${seed}`);
+  }
+  assert.ok(above >= 6, `${above} of 12 were thin but above water`);
+});
+
 test('the more versions have been checked, the less one good result is worth', () => {
   assert.ok(Math.abs(bestOf(0.05, 1) - 0.05) < 1e-12);
   assert.ok(bestOf(0.01, 169) > 0.8);
