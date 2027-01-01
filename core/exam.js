@@ -130,7 +130,8 @@ export function exam(spec, tape, window, { looks = 1 } = {}) {
   const failed = checks.filter((c) => !c.pass).length;
   return {
     ok: true, checks, failed,
-    verdict: failed === 0 ? 'stands' : u.sharpe > uw && failed <= 3 ? 'shaky' : failed <= 3 ? 'weak' : 'sinks',
+    // a slow rule trades too rarely to prove much: unless it did worse than most random copies, say that instead of calling it bad
+    verdict: failed === 0 ? 'stands' : u.sharpe > uw && failed <= 3 ? 'shaky' : !checks[0].pass && a.sharpe > a.water && !(luck.p > 0.5) ? 'thin' : failed <= 3 ? 'weak' : 'sinks',
     search: brief(a, a.hold, a.water, tape, a.from, a.to), unseen: brief(u, uh, uw, tape, uf, ut), costly: +costly.sharpe.toFixed(3),
     luck: { p: +luck.p.toFixed(4), adjusted: +p.toFixed(4), looks, typical: +luck.typical.toFixed(1), mine: +luck.mine.toFixed(1) },
     ground: { kind: spec.signal.kind, heights, water: +a.water.toFixed(3), own: +a.sharpe.toFixed(3) },

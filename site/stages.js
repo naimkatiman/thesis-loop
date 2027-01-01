@@ -6,7 +6,7 @@ import { TAGS, count } from '../core/review.js';
 
 export const STAGES = [['research', 'Research'], ['build', 'Build'], ['test', 'Test'], ['live', 'Trade'], ['watch', 'Watch'], ['review', 'Review']];
 const STATUS = { paused: 'Paused', practice: 'Practising', live: 'Live, paper money', halted: 'Stopped', retired: 'Finished' };
-const VERDICT = { stands: 'It stands', shaky: 'Promising', weak: 'Not good enough', sinks: 'It sinks' };
+const VERDICT = { stands: 'It stands', shaky: 'Promising', thin: 'Too few trades to tell', weak: 'Not good enough', sinks: 'It sinks' };
 export const SOURCES = { house: 'Built-in researcher', ai: 'AI researcher', recorded: 'Recorded AI run', you: 'Your idea', search: 'Found by the search' };
 export const badge = (st) => h(`span.badge.${st.status}`, {}, STATUS[st.status]);
 const verdictOf = (st) => st.exams[st.current]?.verdict;
@@ -72,7 +72,7 @@ export function test(v, app) {
   const next = done ? null : st.run ? (st.run.version === c.id ? h('span.fine', {}, 'This version is running.') : st.challenger?.version === c.id ? h('span.fine', {}, 'This version is practising beside the live one.') : beside(st, app)) : c.practised >= v.policy.practiceDays ? btn('Ask to go live', () => app.ask('live', st), good ? 'main' : 'quiet') : btn(good ? 'Ask to start practice' : 'Practise it anyway', () => app.ask('practice', st), good ? 'main' : 'quiet');
   return [
     h('header.top.verdict', {}, h('p.meta', {}, `${st.title}, version ${c.n}`), h('h1', {}, `${VERDICT[e.verdict]}: ${passed} of ${e.checks.length} checks passed`),
-      h('p.lede', {}, `On the later prices it made ${pct(u.gain)} and fell ${u.fall.toFixed(0)}% on the way. Holding made ${pct(u.holdGain)} and fell ${u.holdFall.toFixed(0)}%. ${good ? 'Practice shows whether that lasts.' : 'Change the rules, or try another idea.'}`),
+      h('p.lede', {}, `On the later prices it made ${pct(u.gain)} and fell ${u.fall.toFixed(0)}% on the way. Holding made ${pct(u.holdGain)} and fell ${u.holdFall.toFixed(0)}%. ${good ? 'Practice shows whether that lasts.' : e.verdict === 'thin' ? 'It trades so rarely that these prices cannot prove it right or wrong. Faster settings or more markets would give a fairer test.' : 'Change the rules, or try another idea.'}`),
       h('div.act', {}, !good && !done && btn('Change the rules', () => app.edit(st), 'main'), next, good && !done && btn('Change the rules', () => app.edit(st), 'quiet'))),
     h('section.split', {}, h('div.ground-wrap', {},
       h('h2', {}, wet ? (b ? `On the later prices, ${b} of ${total} settings stay above water` : `On the later prices, all ${total} settings go under`) : `${a} of ${total} settings of this idea are above water`),
